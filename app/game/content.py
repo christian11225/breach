@@ -3,16 +3,16 @@ Breach — game content.
 
 Puzzle difficulty scales with the TARGET level. The player's budget scales with
 their OWN level, skills and equipped gear. Consumables are single-use; permanent
-gear is rare and never sold directly for credits. Data unlocks research options,
-crypto buys loot crates and cosmetics.
+gear is rare and never sold as a fixed-price item. Data unlocks research options,
+crypto buys loot crates and cosmetics; credits also fund the random gokast.
 """
 
 # --- puzzle types -------------------------------------------------------------
 PUZZLE_TYPES = {
     "code_crack": {
         "name": "Code Crack", "icon": "🔐",
-        "desc": "Deduce the access code from exact/partial hints before your turns run out.",
-        "limit": "turns", "base_turns": 4, "turns_per_level": 0.5,
+        "desc": "Deduce a short access code from exact/partial clues before the timer runs out.",
+        "limit": "time", "base_time": 75, "time_per_level": 4.0,
     },
     "grid_breach": {
         "name": "Grid Breach", "icon": "🔌",
@@ -47,7 +47,8 @@ PUZZLE_TYPES = {
     },
 }
 
-TURN_PUZZLES = ["code_crack", "circuit_route", "logic_lock", "packet_path"]
+TIME_PUZZLES = ["code_crack", "grid_breach"]
+TURN_PUZZLES = ["circuit_route", "logic_lock", "packet_path"]
 ALL_PUZZLES = list(PUZZLE_TYPES)
 
 
@@ -55,8 +56,9 @@ def target_difficulty(puzzle_type: str, target_level: int) -> dict:
     """Difficulty parameters for a target of `target_level`."""
     L = max(1, target_level)
     if puzzle_type == "code_crack":
-        return {"digits": min(6, 3 + (L - 1) // 4),
-                "symbols": min(10, 6 + (L - 1) // 3)}
+        return {"digits": min(5, 3 + (L - 1) // 8),
+                "symbols": 6,
+                "time_mult": max(0.65, 1.0 - (L - 1) * 0.025)}
     if puzzle_type == "grid_breach":
         return {"size": min(5, 3 + (L - 1) // 8),
                 "scramble": min(12, 4 + (L - 1) // 3)}
@@ -125,14 +127,14 @@ MODIFIERS = {
 
 # --- consumables (single-use) ---------------------------------------------------
 CONSUMABLES = {
-    "hint": {"name": "Hint Chip", "icon": "💡", "price": 120, "effect": "hint",
-             "desc": "Reveal one correct move, digit, gate or safe node. Single use.",
+    "hint": {"name": "Hint Chip", "icon": "💡", "price": 400, "effect": "hint", "drop_weight": 0.25,
+             "desc": "Reveal one correct move, digit, gate or safe node. Single use; hints reduce credit/XP rewards.",
              "puzzles": ALL_PUZZLES},
     "extra_turn": {"name": "Extra Turn", "icon": "🔁", "price": 180, "effect": "turns", "amount": 2,
-                   "desc": "+2 guesses, moves or attempts on turn-limited puzzles. Single use.",
+                   "desc": "+2 moves or attempts on turn-limited puzzles. Single use.",
                    "puzzles": TURN_PUZZLES},
     "extra_time": {"name": "Time Extension", "icon": "⏱️", "price": 180, "effect": "time", "amount": 15,
-                   "desc": "+15 seconds on a Grid Breach puzzle. Single use.", "puzzles": ["grid_breach"]},
+                   "desc": "+15 seconds on Code Crack or Grid Breach. Single use.", "puzzles": TIME_PUZZLES},
     "extra_life": {"name": "Extra Life", "icon": "❤️", "price": 220, "effect": "lives", "amount": 1,
                    "desc": "+1 life on Signal Sequence. Single use.", "puzzles": ["signal_sequence"]},
     "replay": {"name": "Replay Chip", "icon": "🔂", "price": 160, "effect": "replay", "amount": 1,
@@ -157,20 +159,21 @@ CONSUMABLES = {
 for _item in CONSUMABLES.values():
     _item.setdefault("craft", {"credits": max(40, _item["price"] // 2),
                                "data": max(10, _item["price"] // 10)})
+    _item.setdefault("drop_weight", 1.0)
 
-# --- permanent gear (rare drops/crates only) -----------------------------------
+# --- permanent gear (rare drops, crates and gokast prizes only) ----------------
 GEAR = {
     "gear_time": {"name": "Chrono Core", "icon": "⏳", "rarity": "rare",
                   "desc": "+8 seconds base time on Grid Breach. Permanent.",
                   "effect": "time", "amount": 8, "puzzles": ["grid_breach"]},
     "gear_turns": {"name": "Logic Lens", "icon": "🔍", "rarity": "rare",
-                   "desc": "+1 base guess on Code Crack. Permanent.",
-                   "effect": "turns", "amount": 1, "puzzles": ["code_crack"]},
+                   "desc": "+10 seconds base time on Code Crack. Permanent.",
+                   "effect": "time", "amount": 10, "puzzles": ["code_crack"]},
     "gear_hint": {"name": "Oracle Chip", "icon": "🔮", "rarity": "epic",
-                  "desc": "Start every puzzle with 1 free hint. Permanent.",
+                  "desc": "Start every puzzle with 1 free hint. Permanent; using it still reduces credit/XP rewards.",
                   "effect": "hint", "amount": 1},
     "gear_all": {"name": "Overclock Matrix", "icon": "🧠", "rarity": "legendary",
-                 "desc": "+1 turn AND +5 seconds base on all puzzles. Permanent.",
+                 "desc": "+1 turn on turn-limited puzzles AND +5 seconds on timed puzzles. Permanent.",
                  "effects": {"turns": 1, "time": 5}},
     "gear_sequence": {"name": "Sequence Buffer", "icon": "📼", "rarity": "rare",
                       "desc": "+1 free replay on Signal Sequence. Permanent.",
@@ -192,18 +195,22 @@ GEAR = {
 GEAR_DROP_CHANCE = 0.06
 GEAR_DROP_CHANCE_HIGH_TIER = 0.12
 RARITY_DATA_VALUE = {"rare": 60, "epic": 150, "legendary": 400}
+HINT_REWARD_PENALTY_PER_HINT = 0.10
+HINT_REWARD_MIN_MULT = 0.25
+HINT_PENALTY_MIN_PER_HINT = 0.02
 
 # --- skills ---------------------------------------------------------------------
 SKILLS = {
     "focus": {"name": "Focus", "icon": "⏱️", "max_rank": 5, "per_rank": 4,
-              "effect": "time", "desc": "+4 seconds base time per rank.", "unlock_level": 1,
-              "puzzles": ["grid_breach"]},
+              "effect": "time", "desc": "+4 seconds base time per rank on Code Crack and Grid Breach.",
+              "unlock_level": 1, "puzzles": TIME_PUZZLES},
     "logic": {"name": "Logic", "icon": "🔁", "max_rank": 5, "per_rank": 1,
               "effect": "turns", "desc": "+1 base turn per rank on turn-limited puzzles.", "unlock_level": 1,
               "puzzles": TURN_PUZZLES},
-    "intuition": {"name": "Intuition", "icon": "💡", "max_rank": 3, "per_rank": 1,
-                  "effect": "hint", "desc": "Start puzzles with +1 free hint per rank.", "unlock_level": 3,
-                  "puzzles": ALL_PUZZLES},
+    "intuition": {"name": "Intuition", "icon": "💡", "max_rank": 3, "per_rank": 0.02,
+                  "effect": "hint_mastery",
+                  "desc": "No free hints. Each rank reduces the credit/XP penalty per hint by 2%.",
+                  "unlock_level": 3, "puzzles": ALL_PUZZLES},
     "coolhead": {"name": "Coolhead", "icon": "❤️", "max_rank": 2, "per_rank": 1,
                  "effect": "lives", "desc": "+1 life on Signal Sequence per rank.", "unlock_level": 6,
                  "puzzles": ["signal_sequence"]},
@@ -239,6 +246,22 @@ CRATES = {
                     "odds": {"consumable": 20, "gear_rare": 30, "gear_epic": 30,
                              "gear_legendary": 15, "cosmetic": 5}},
 }
+
+# --- credit gokast (fixed stakes, server-side odds, intentional credit sink) ------
+GOKAST_BETS = [
+    {"id": "bronze", "name": "Bronze Gokast", "icon": "🎰", "price": 100,
+     "desc": "A small stake with a rare credit jackpot and a 0.5% chance of rare gear.",
+     "odds": {"nothing": 82, "consolation": 10, "break_even": 5, "jackpot": 2.5, "gear_rare": 0.5},
+     "consolation_credits": 25, "jackpot_credits": 1000, "jackpot_data": 50, "jackpot_crypto": 1},
+    {"id": "silver", "name": "Silver Gokast", "icon": "🎰", "price": 500,
+     "desc": "A bigger stake with a 1.5% jackpot chance and a 0.5% chance of epic gear.",
+     "odds": {"nothing": 80, "consolation": 15, "break_even": 3, "jackpot": 1.5, "gear_epic": 0.5},
+     "consolation_credits": 100, "jackpot_credits": 5000, "jackpot_data": 150, "jackpot_crypto": 3},
+    {"id": "gold", "name": "Gold Gokast", "icon": "🎰", "price": 2500,
+     "desc": "The highest stake: a huge but rare jackpot and a 0.5% chance of legendary gear.",
+     "odds": {"nothing": 85, "consolation": 10, "break_even": 3, "jackpot": 1.5, "gear_legendary": 0.5},
+     "consolation_credits": 500, "jackpot_credits": 25000, "jackpot_data": 500, "jackpot_crypto": 10},
+]
 
 COSMETICS = [
     {"id": "title_ghost", "type": "title", "name": "Ghost in the Machine", "desc": "A rare operator title."},

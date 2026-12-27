@@ -82,13 +82,16 @@ with TestClient(app) as c:
     active = r.json()["state"]["active"]
     check("hint revealed a digit", any(d is not None for d in active["revealed"]))
     check("chip consumed", (r.json()["state"]["consumables"].get("hint", 0)) == 0)
-    # extra turn consumable
-    r = c.post("/api/shop/buy", json={"item_id": "extra_turn"})
-    check("buy extra turn", r.json().get("ok") is True)
-    turns_before = r.json()["state"]["active"]["turns_left"]
-    r = c.post("/api/consumable/use", json={"item_id": "extra_turn"})
-    check("extra turn applied", r.json().get("ok") is True)
-    check("turns increased", r.json()["state"]["active"]["turns_left"] == turns_before + 2)
+    check("hint penalty tracked", active["hints_used"] == 1 and active["hint_reward_mult"] == 0.9)
+    # Code Crack now uses time extensions instead of extra turns.
+    r = c.post("/api/shop/buy", json={"item_id": "extra_time"})
+    check("buy extra time", r.json().get("ok") is True)
+    before = db.load_game_state(1)["active"]
+    r = c.post("/api/consumable/use", json={"item_id": "extra_time"})
+    after = db.load_game_state(1)["active"]
+    check("extra time applied", r.json().get("ok") is True)
+    check("deadline and maximum increased", abs((after["deadline"] - before["deadline"]) - 15) < 0.01
+          and after["time_max"] == before["time_max"] + 15)
     # win the puzzle by reading the code from the DB (simulates a perfect player)
     s = db.load_game_state(1)
     code = s["active"]["code"]
@@ -97,6 +100,10 @@ with TestClient(app) as c:
     check("winning guess wins", data.get("status") == "won")
     check("reward granted", data.get("reward", {}).get("credits", 0) > 0)
     check("xp granted", data["reward"]["xp"] > 0)
+    check("hint reduces credits and xp only", data["reward"]["hints_used"] == 1
+          and data["reward"]["hint_reward_mult"] == 0.9
+          and data["reward"]["credits"] == int(data["reward"]["credits_before_hints"] * 0.9)
+          and data["reward"]["xp"] == int(data["reward"]["xp_before_hints"] * 0.9))
     # reward only once
     r = c.get("/api/state")
     check("no double reward on re-view", "reward" not in r.json())
@@ -116,11 +123,13 @@ with TestClient(app) as c:
     # make sure the wrong guess is not accidentally correct
     if wrong == a["code"]:
         wrong = [str((int(d) + 2) % a["symbols"]) for d in a["code"]]
-    for _ in range(a["turns_left"]):
-        r = c.post("/api/puzzle/guess", json={"guess": wrong})
+    s["active"]["deadline"] = time.time() - 1
+    db.save_game_state(1, s)
+    r = c.post("/api/puzzle/guess", json={"guess": wrong})
     data = r.json()
-    check("turns exhausted -> lost", data.get("status") == "lost")
+    check("timer expired -> lost", data["state"]["active"]["status"] == "lost")
     check("loss recorded", data.get("lost") is True)
+    check("guess after timeout rejected", data.get("ok") is False)
     check("code revealed on loss", data["state"]["active"].get("revealed_code") == a["code"])
     c.post("/api/puzzle/abandon")
 
@@ -178,19 +187,24 @@ with TestClient(app) as c:
 
     print("== skills ==")
     s = db.load_game_state(1)
-    s["skill_points"] = 2
+    s["skill_points"] = 3
     s["level"] = 5
     db.save_game_state(1, s)
     r = c.post("/api/skill/upgrade", json={"skill_id": "logic"})
     check("upgrade logic", r.json().get("ok") is True and r.json().get("rank") == 1)
     r = c.get("/api/state")
     check("skill persisted", r.json()["state"]["skills"].get("logic") == 1)
-    check("skill point spent", r.json()["state"]["skill_points"] == 1)
-    turns_l5 = r.json()["state"]["budgets"]["code_crack"]["turns"]
+    check("skill point spent", r.json()["state"]["skill_points"] == 2)
+    time_before_focus = r.json()["state"]["budgets"]["code_crack"]["time"]
+    r = c.post("/api/skill/upgrade", json={"skill_id": "focus"})
+    check("focus unlocks for timed puzzles", r.json().get("ok") is True)
+    r = c.get("/api/state")
+    check("focus adds code crack time", r.json()["state"]["budgets"]["code_crack"]["time"] == time_before_focus + 4)
     r = c.post("/api/skill/upgrade", json={"skill_id": "intuition"})
     check("intuition unlocks at lv3+", r.json().get("ok") is True)
     r = c.get("/api/state")
-    check("intuition grants free hint", r.json()["state"]["budgets"]["code_crack"]["hints"] >= 1)
+    check("intuition gives no free hints", r.json()["state"]["budgets"]["code_crack"]["hints"] == 0)
+    check("intuition reduces hint penalty", engine.hint_penalty_per_hint(db.load_game_state(1)) == 0.08)
     # max rank
     s = db.load_game_state(1)
     s["skills"]["logic"] = content.SKILLS["logic"]["max_rank"]
@@ -230,19 +244,20 @@ with TestClient(app) as c:
     db.save_game_state(1, s)
     r = c.post("/api/shop/buy", json={"item_id": "hint"})
     check("buy with credits", r.json().get("ok") is True)
-    check("credits deducted", r.json()["state"]["resources"]["credits"] == 1000 - 120)
+    check("credits deducted", r.json()["state"]["resources"]["credits"] == 1000 - content.CONSUMABLES["hint"]["price"])
 
     print("== level gating ==")
     # low-level budget vs high-level target difficulty
     low = st.default_state()
     high = st.default_state(); high["level"] = 30
-    b_low = engine.budget(low, "code_crack")["turns"]
-    b_high = engine.budget(high, "code_crack")["turns"]
-    check("higher level -> more turns", b_high > b_low)
+    b_low = engine.budget(low, "code_crack")["time"]
+    b_high = engine.budget(high, "code_crack")["time"]
+    check("higher level -> more time", b_high > b_low)
     d_low = content.target_difficulty("code_crack", 1)
     d_high = content.target_difficulty("code_crack", 30)
     check("higher target -> more digits", d_high["digits"] > d_low["digits"])
-    check("higher target -> more symbols", d_high["symbols"] > d_low["symbols"])
+    check("digits capped at five", d_high["digits"] == 5)
+    check("symbols capped at six", d_high["symbols"] == 6 and d_low["symbols"] == 6)
     # xp curve is infinite and growing
     check("xp curve grows", st.xp_for_level(10) > st.xp_for_level(1))
     s = st.default_state()

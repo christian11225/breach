@@ -35,8 +35,9 @@ def default_state() -> dict:
         "research": [],          # researched puzzle/modifier/blueprint ids
         "target_seed": 0,
         "scanned_targets": [],   # target keys whose modifier has been revealed
-        # --- crates ---
+        # --- crates and credit gokast ---
         "crate_pity": {},        # crate_id -> opens since an epic/legendary result
+        "gokast": {"plays": 0, "jackpots": 0, "wagered": 0},
         # --- puzzle stats ---
         "breaches_won": 0,
         "breaches_lost": 0,
@@ -64,6 +65,10 @@ def migrate(state: dict) -> dict:
         state["daily"] = base["daily"]
     for k, v in base["daily"].items():
         state["daily"].setdefault(k, v)
+    if not isinstance(state.get("gokast"), dict):
+        state["gokast"] = base["gokast"]
+    for k, v in base["gokast"].items():
+        state["gokast"].setdefault(k, v)
     if not isinstance(state.get("stats"), dict):
         state["stats"] = base["stats"]
     for k, v in base["stats"].items():

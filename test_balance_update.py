@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+"""Regression tests for Code Crack timer, hint economy and the credit gokast."""
+import os
+import random
+import sys
+import time
+from unittest.mock import patch
+
+sys.path.insert(0, ".")
+os.environ["BREACH_DB"] = "/tmp/test_breach_balance.db"
+os.environ["TURNSTILE_SECRET"] = ""
+os.environ["COOKIE_SECURE"] = "0"
+if os.path.exists("/tmp/test_breach_balance.db"):
+    os.remove("/tmp/test_breach_balance.db")
+
+from fastapi.testclient import TestClient
+from app.main import app
+from app import database as db
+from app.game import content, engine, state as st
+from app.game.puzzles import code_crack
+
+passed = failed = 0
+
+
+def check(name, condition):
+    global passed, failed
+    if condition:
+        passed += 1
+        print(f"  ✓ {name}")
+    else:
+        failed += 1
+        print(f"  ✗ FAIL: {name}")
+
+
+print("== Code Crack difficulty and timer ==")
+expected_digits = {1: 3, 8: 3, 9: 4, 16: 4, 17: 5, 50: 5}
+for level, digits in expected_digits.items():
+    diff = content.target_difficulty("code_crack", level)
+    check(f"level {level} uses {digits} digits and six symbols",
+          diff["digits"] == digits and diff["symbols"] == 6)
+check("target timer multiplier has a floor",
+      content.target_difficulty("code_crack", 1)["time_mult"] == 1.0
+      and content.target_difficulty("code_crack", 50)["time_mult"] == 0.65)
+
+state = st.default_state()
+state["level"] = 20
+result = engine.start_puzzle(state, "code_crack", 17, random.Random(10))
+active = state["active"]
+check("new Code Crack has a deadline and no turns",
+      result["ok"] and active["digits"] == 5 and active["time_max"] > 0
+      and "turns_left" not in active and "turns_max" not in active)
+check("public Code Crack view hides code and exposes time",
+      "code" not in result["view"] and result["view"]["time_left"] > 0
+      and "turns_left" not in result["view"])
+wrong = [str((int(digit) + 1) % active["symbols"]) for digit in active["code"]]
+result = code_crack.guess(state, wrong, random.Random(11))
+check("wrong guesses add numbered history without a turn counter",
+      result["status"] == "active" and len(active["history"]) == 1
+      and "turns_left" not in active)
+active["deadline"] = time.time() - 1
+check("server deadline marks Code Crack lost", code_crack.view(state)["status"] == "lost")
+result = code_crack.guess(state, active["code"], random.Random(12))
+check("guess after deadline is rejected", result["ok"] is False and result["status"] == "lost")
+
+legacy = {"type": "code_crack", "target_level": 20, "code": list("123456"), "digits": 6,
+          "symbols": 10, "turns_left": 2, "turns_max": 4, "hints_left": 0, "history": [],
+          "revealed": [None] * 6, "status": "active", "started_at": time.time()}
+legacy_state = {"active": legacy}
+legacy_view = code_crack.view(legacy_state)
+check("legacy session keeps its original code shape",
+      legacy_view["digits"] == 6 and legacy_view["symbols"] == 10)
+check("legacy migration preserves remaining/original time ratio",
+      legacy["time_max"] == 60 and 25 <= legacy["deadline"] - time.time() <= 31
+      and 0.45 <= engine.budget_ratio(legacy) <= 0.55
+      and "turns_left" not in legacy)
+
+state = st.default_state()
+engine.start_puzzle(state, "code_crack", 1, random.Random(13))
+state["consumables"] = {"extra_time": 1, "extra_turn": 1, "overclock": 1}
+before = state["active"]["deadline"]
+result = engine.use_consumable(state, "extra_time", random.Random(14))
+check("Extra Time extends Code Crack deadline and maximum",
+      result["ok"] and abs(state["active"]["deadline"] - before - 15) < 0.01
+      and state["active"]["time_max"] >= 15)
+result = engine.use_consumable(state, "extra_turn", random.Random(15))
+check("Extra Turn no longer applies to Code Crack", result["ok"] is False)
+before = state["active"]["deadline"]
+result = engine.use_consumable(state, "overclock", random.Random(16))
+check("Overclock doubles reward and cuts remaining time",
+      result["ok"] and state["active"]["reward_mult"] == 2
+      and state["active"]["deadline"] < before)
+
+print("== Skills and gear follow timer mechanics ==")
+base = st.default_state(); base["level"] = 10
+logic = st.default_state(); logic["level"] = 10; logic["skills"] = {"logic": 2}
+focus = st.default_state(); focus["level"] = 10; focus["skills"] = {"focus": 2}
+check("Logic no longer changes Code Crack time",
+      engine.budget(logic, "code_crack")["time"] == engine.budget(base, "code_crack")["time"])
+check("Logic still boosts turn-based puzzles",
+      engine.budget(logic, "circuit_route")["turns"] > engine.budget(base, "circuit_route")["turns"])
+check("Focus boosts Code Crack and Grid Breach time",
+      engine.budget(focus, "code_crack")["time"] == engine.budget(base, "code_crack")["time"] + 8
+      and engine.budget(focus, "grid_breach")["time"] == engine.budget(base, "grid_breach")["time"] + 8)
+check("consumable metadata matches timed and turn puzzles",
+      "code_crack" in content.CONSUMABLES["extra_time"]["puzzles"]
+      and "code_crack" not in content.CONSUMABLES["extra_turn"]["puzzles"])
+gear_state = st.default_state(); gear_state["level"] = 10
+gear_state["gear"] = [{"uid": "old", "id": "gear_turns", "name": "Old", "desc": "+1 guess"}]
+gear_state["equipped"] = ["old"]
+check("legacy Logic Lens now grants ten seconds",
+      engine.budget(gear_state, "code_crack")["time"] == engine.budget(base, "code_crack")["time"] + 10)
+check("public gear metadata refreshes stale descriptions",
+      engine.gear_view(gear_state)[0]["desc"] == content.GEAR["gear_turns"]["desc"])
+
+print("== Hint scarcity and reward penalty ==")
+state = st.default_state(); state["skills"] = {"intuition": 3}
+check("Intuition gives no permanent free hints", engine.budget(state, "code_crack")["hints"] == 0)
+check("Intuition rank three reduces penalty to four percent", engine.hint_penalty_per_hint(state) == 0.04)
+check("hint multiplier has a 25 percent floor",
+      engine.hint_reward_multiplier(state, {"hints_used": 99}) == 0.25)
+check("Hint Chip is expensive and rare to drop",
+      content.CONSUMABLES["hint"]["price"] == 400
+      and content.CONSUMABLES["hint"]["craft"] == {"credits": 200, "data": 40}
+      and content.CONSUMABLES["hint"]["drop_weight"] == 0.25)
+
+state = st.default_state()
+state["gear"] = [{"uid": "oracle", "id": "gear_hint"}]
+state["equipped"] = ["oracle"]
+state["consumables"] = {"hint": 1}
+engine.start_puzzle(state, "code_crack", 1, random.Random(20))
+check("Oracle Chip provides only one free hint", state["active"]["hints_left"] == 1)
+first = engine.use_hint(state)
+second = engine.use_hint(state)
+check("free and chip hints both count toward penalty",
+      first["ok"] and second["ok"] and second.get("used_chip")
+      and state["active"]["hints_used"] == 2 and second["hint_reward_mult"] == 0.8)
+state["active"]["revealed"] = list(state["active"]["code"])
+state["consumables"]["hint"] = 1
+failed_hint = engine.use_hint(state)
+check("failed hint does not increment penalty or consume chip",
+      failed_hint["ok"] is False and state["active"]["hints_used"] == 2
+      and state["consumables"]["hint"] == 1)
+state["active"]["no_hints"] = True
+blocked = engine.use_hint(state)
+check("No Hints modifier still blocks every hint",
+      blocked["ok"] is False and state["active"]["hints_used"] == 2)
+
+
+def rewarded(hints):
+    state = st.default_state(); state["level"] = 5
+    state["active"] = {"type": "code_crack", "target_level": 5, "status": "won",
+                       "reward_mult": 1.0, "hints_used": hints}
+    return engine.reward_puzzle(state, "code_crack", 5, random.Random(42))
+
+
+base_reward = rewarded(0)
+penalized_reward = rewarded(2)
+check("two hints reduce credits and XP by twenty percent",
+      penalized_reward["credits"] == int(base_reward["credits_before_hints"] * 0.8)
+      and penalized_reward["xp"] == int(base_reward["xp_before_hints"] * 0.8))
+check("hint penalty leaves data and crypto unchanged",
+      penalized_reward["data"] == base_reward["data"]
+      and penalized_reward["crypto"] == base_reward["crypto"])
+
+class CaptureRng:
+    def choices(self, population, weights, k):
+        self.population = population
+        self.weights = weights
+        return [population[0]]
+
+
+capture = CaptureRng()
+engine.random_consumable(st.default_state(), capture)
+check("weighted drops make hints four times rarer",
+      capture.weights[0] == 0.25 and all(weight == 1.0 for weight in capture.weights[1:]))
+
+print("== Mainframe carries hint usage between stages ==")
+state = st.default_state(); state["level"] = 10; state["research"] = list(content.RESEARCH)
+special = {"mainframe": {"tier": 5, "stage": 1, "stages": ["code_crack", "grid_breach"],
+                         "date": "2026-01-01", "hints_used": 0}}
+engine.start_puzzle(state, "code_crack", 5, random.Random(30), special=special)
+state["active"]["hints_used"] = 2
+state["active"]["status"] = "won"  # _settle advances only a completed stage
+result = engine.advance_mainframe(state, random.Random(31))
+check("Mainframe stage two inherits stage one hints",
+      result["ok"] and state["active"]["type"] == "grid_breach"
+      and state["active"]["hints_used"] == 2
+      and engine.hint_reward_multiplier(state, state["active"]) == 0.8)
+
+print("== Gokast configuration and engine ==")
+for bet in content.GOKAST_BETS:
+    credit_ev = (bet["odds"].get("consolation", 0) / 100 * bet["consolation_credits"]
+                 + bet["odds"].get("break_even", 0) / 100 * bet["price"]
+                 + bet["odds"].get("jackpot", 0) / 100 * bet["jackpot_credits"])
+    good_chance = bet["odds"].get("jackpot", 0) + sum(
+        chance for outcome, chance in bet["odds"].items() if outcome.startswith("gear_"))
+    check(f"{bet['id']} odds total 100 with positive house edge and rare good prizes",
+          sum(bet["odds"].values()) == 100 and credit_ev < bet["price"] and good_chance <= 3)
+
+state = st.default_state()
+check("gokast rejects insufficient credits without charging",
+      engine.play_gokast(state, "bronze", random.Random(40))["ok"] is False
+      and state["credits"] == 0 and state["gokast"]["plays"] == 0)
+check("gokast rejects unknown bets", engine.play_gokast(state, "unknown", random.Random(41))["ok"] is False)
+
+for bet in content.GOKAST_BETS:
+    state = st.default_state(); state["credits"] = 100000
+    with patch("app.game.engine._weighted_outcome", return_value="jackpot"):
+        result = engine.play_gokast(state, bet["id"], random.Random(42))["gokast"]
+    check(f"{bet['id']} jackpot pays configured prizes and tracking",
+          result["kind"] == "jackpot" and result["amount"] == bet["jackpot_credits"]
+          and state["credits"] == 100000 - bet["price"] + bet["jackpot_credits"]
+          and state["data"] == bet["jackpot_data"] and state["crypto"] == bet["jackpot_crypto"]
+          and state["gokast"]["jackpots"] == 1 and state["gokast"]["wagered"] == bet["price"])
+
+state = st.default_state(); state["credits"] = 1000
+with patch("app.game.engine._weighted_outcome", return_value="break_even"):
+    result = engine.play_gokast(state, "bronze", random.Random(43))["gokast"]
+check("break-even returns exactly the stake", result["credit_return"] == 100 and state["credits"] == 1000)
+with patch("app.game.engine._weighted_outcome", return_value="gear_rare"):
+    result = engine.play_gokast(state, "bronze", random.Random(44))["gokast"]
+check("rare gokast gear uses the normal duplicate-aware gear grant",
+      result["kind"] == "gear" and result["gear"]["rarity"] == "rare")
+
+bad_bet = {"id": "bad", "name": "Bad", "icon": "x", "price": 100, "odds": {"nothing": -1}}
+state = st.default_state(); state["credits"] = 1000
+with patch.object(content, "GOKAST_BETS", [bad_bet]):
+    result = engine.play_gokast(state, "bad", random.Random(45))
+check("invalid gokast odds fail closed without charging", result["ok"] is False and state["credits"] == 1000)
+bad_bet["odds"] = {"gear_impossible": 1}
+with patch.object(content, "GOKAST_BETS", [bad_bet]):
+    result = engine.play_gokast(state, "bad", random.Random(46))
+check("empty gokast gear pool fails closed without charging", result["ok"] is False and state["credits"] == 1000)
+
+print("== API settlement, timeout abandon and frontend wiring ==")
+with TestClient(app) as client:
+    db.create_user("admin1", "adminpass123", is_admin=True)
+    response = client.post("/api/login", json={"username": "admin1", "password": "adminpass123"})
+    check("balance API login", response.status_code == 200)
+
+    state = st.default_state(); state["level"] = 20; state["credits"] = 100000
+    state["research"] = list(content.RESEARCH)
+    db.save_game_state(1, state)
+    response = client.get("/api/content")
+    check("content API exposes three gokast bets", len(response.json().get("gokast_bets", [])) == 3)
+    with patch("app.game.engine._weighted_outcome", return_value="jackpot"):
+        response = client.post("/api/gokast/play", json={"bet_id": "bronze"})
+    check("gokast API returns result and updated public tracking",
+          response.json().get("ok") and response.json()["gokast"]["kind"] == "jackpot"
+          and response.json()["state"]["gokast"]["jackpots"] == 1)
+
+    state = st.default_state(); state["credits"] = 1000
+    engine.start_puzzle(state, "code_crack", 1, random.Random(50))
+    state["active"]["modifier"] = "honeypot"
+    state["active"]["deadline"] = time.time() - 1
+    db.save_game_state(1, state)
+    response = client.post("/api/puzzle/abandon")
+    check("abandon settles a fresh timeout before clearing active",
+          response.json().get("lost") is True and response.json()["loss"]["credits_lost"] == 100
+          and response.json()["state"]["active"] is None and db.load_game_state(1)["credits"] == 900)
+    response = client.post("/api/puzzle/abandon")
+    check("second abandon cannot charge the same timeout twice",
+          response.json().get("lost") is None and db.load_game_state(1)["credits"] == 900)
+
+    state = st.default_state(); state["credits"] = 1000
+    engine.start_puzzle(state, "code_crack", 1, random.Random(51))
+    state["active"]["modifier"] = "honeypot"
+    state["active"]["deadline"] = time.time() - 1
+    db.save_game_state(1, state)
+    response = client.post("/api/puzzle/guess", json={"guess": state["active"]["code"]})
+    check("guess-after-timeout response includes visible loss details",
+          response.json().get("ok") is False and response.json().get("lost") is True
+          and response.json()["loss"]["credits_lost"] == 100)
+
+    state = st.default_state(); state["credits"] = 1000
+    engine.start_puzzle(state, "code_crack", 1, random.Random(52))
+    state["active"]["modifier"] = "honeypot"
+    state["active"]["deadline"] = time.time() - 1
+    db.save_game_state(1, state)
+    response = client.post("/api/puzzle/start", json={"type": "code_crack", "target_level": 1})
+    check("starting after timeout settles old loss and starts new puzzle",
+          response.json().get("ok") is True and response.json().get("lost") is True
+          and response.json()["loss"]["credits_lost"] == 100
+          and response.json()["state"]["active"]["status"] == "active"
+          and db.load_game_state(1)["credits"] == 900)
+    response = client.get("/api/state")
+    check("replaced timeout is not charged twice", response.json().get("lost") is None
+          and db.load_game_state(1)["credits"] == 900)
+
+    state = st.default_state(); state["credits"] = 1000
+    engine.start_puzzle(state, "code_crack", 1, random.Random(53))
+    state["active"]["modifier"] = "honeypot"
+    state["active"]["deadline"] = time.time() - 1
+    state["consumables"]["hint"] = 1
+    db.save_game_state(1, state)
+    response = client.post("/api/puzzle/hint")
+    check("hint after timeout returns loss without charging a hint",
+          response.json().get("ok") is False and response.json().get("lost") is True
+          and response.json()["loss"]["credits_lost"] == 100
+          and response.json()["state"]["active"]["hints_used"] == 0
+          and db.load_game_state(1)["credits"] == 900)
+
+    migrated = st.default_state()
+    del migrated["gokast"]
+    st.migrate(migrated)
+    check("old saves gain gokast tracking defaults", migrated["gokast"] == {"plays": 0, "jackpots": 0, "wagered": 0})
+
+js = open("app/static/js/game.js", encoding="utf-8").read()
+html = open("app/static/index.html", encoding="utf-8").read()
+check("poll avoids unchanged full puzzle renders",
+      "function puzzlePollSignature" in js and "delete comparable.time_left" in js
+      and "previousSignature !== puzzlePollSignature" in js)
+check("Code Crack preserves history and page scroll",
+      "data-cc-history" in js and "historyState.scrollTop" in js
+      and "window.scrollTo(0, pageScroll)" in js and "cc-history-row" in js)
+check("loss notification is independent from modal display",
+      "if (data.lost)" in js and "refreshState().then(data => applyResult(data))" in js)
+check("gokast frontend has odds modal and double-click guard",
+      all(marker in js for marker in ("function showGokastModal", "function gokastOddsText",
+                                      "gokastPlaying", 'action === "gokast"')) and 'id="gokast-list"' in html)
+check("help explains timer hint penalty and gokast",
+      "3–5 digits" in html and "Hint reward penalty" in html and "CREDIT GOKAST" in html)
+
+print(f"\nPASSED: {passed} FAILED: {failed}")
+sys.exit(1 if failed else 0)

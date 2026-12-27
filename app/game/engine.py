@@ -107,7 +107,7 @@ def budget(state: dict, puzzle_type: str) -> dict:
     level = state.get("level", 1)
     ptype = content.PUZZLE_TYPES[puzzle_type]
     out = {"turns": 0, "time": 0, "hints": 0, "lives": 0, "scans": 0, "replays": 0}
-    out["hints"] = int(st.skill_bonus(state, "hint", content) + gear_bonus(state, "hint", puzzle_type))
+    out["hints"] = int(gear_bonus(state, "hint", puzzle_type))
 
     def scaled(base_key: str, per_key: str, effect: str, minimum: int) -> int:
         total = ptype.get(base_key, 0) + level * ptype.get(per_key, 0)
@@ -267,6 +267,7 @@ def start_puzzle(state: dict, puzzle_type: str, target_level: int, rng: random.R
     if not result.get("ok"):
         return result
     active = state["active"]
+    active["hints_used"] = 0
     active["modifier"] = modifier_id or None
     active["reward_mult"] = float(mod["reward_mult"]) if mod else 1.0
     active["no_hints"] = bool(mod and mod.get("no_hints"))
@@ -274,6 +275,8 @@ def start_puzzle(state: dict, puzzle_type: str, target_level: int, rng: random.R
     if special:
         for key, value in special.items():
             active[key] = value
+    if active.get("mainframe"):
+        active["hints_used"] = int(active["mainframe"].get("hints_used", 0))
     return result
 
 
@@ -286,6 +289,15 @@ def add_consumable(state: dict, item_id: str, count: int = 1):
 
 def consumable_count(state: dict, item_id: str) -> int:
     return int(state.get("consumables", {}).get(item_id, 0))
+
+
+def random_consumable(state: dict, rng: random.Random) -> str:
+    """Pick an unlocked drop using its rarity weight (hints are deliberately rare)."""
+    available = [cid for cid in content.CONSUMABLES if consumable_unlocked(state, cid)]
+    if not available:
+        return "hint"
+    weights = [content.CONSUMABLES[cid].get("drop_weight", 1.0) for cid in available]
+    return rng.choices(available, weights=weights, k=1)[0]
 
 
 def buy_consumable(state: dict, item_id: str) -> dict:
@@ -372,6 +384,14 @@ def use_consumable(state: dict, item_id: str, rng: random.Random | None = None) 
     return result
 
 
+def _record_hint_use(state: dict, active: dict, result: dict) -> dict:
+    if result.get("ok"):
+        active["hints_used"] = int(active.get("hints_used", 0)) + 1
+        result["hints_used"] = active["hints_used"]
+        result["hint_reward_mult"] = hint_reward_multiplier(state, active)
+    return result
+
+
 def use_hint(state: dict) -> dict:
     from .puzzles import get_puzzle
     active = state.get("active")
@@ -386,7 +406,7 @@ def use_hint(state: dict) -> dict:
         result = puzzle.apply_hint(active)
         if result.get("ok"):
             active["hints_left"] -= 1
-        return result
+        return _record_hint_use(state, active, result)
     if consumable_count(state, "hint") > 0:
         result = puzzle.apply_hint(active)
         if not result.get("ok"):
@@ -396,7 +416,7 @@ def use_hint(state: dict) -> dict:
             del state["consumables"]["hint"]
         st.add_log(state, "Used a Hint Chip.", "info")
         result["used_chip"] = True
-        return result
+        return _record_hint_use(state, active, result)
     return {"ok": False, "error": "No hints left. Buy a Hint Chip in the shop."}
 
 
@@ -450,6 +470,19 @@ def respec_skills(state: dict) -> dict:
 
 # --- gear ----------------------------------------------------------------------------
 
+def gear_view(state: dict) -> list[dict]:
+    """Refresh stored drop metadata so repurposed gear never shows stale instructions."""
+    out = []
+    for drop in state.get("gear", []):
+        item = content.GEAR.get(drop.get("id"))
+        merged = dict(drop)
+        if item:
+            for key in ("name", "icon", "rarity", "desc"):
+                merged[key] = item[key]
+        out.append(merged)
+    return out
+
+
 def toggle_equip(state: dict, uid: str) -> dict:
     item = next((g for g in state.get("gear", []) if g.get("uid") == uid), None)
     if not item:
@@ -491,6 +524,18 @@ def roll_gear(state: dict, target_level: int, rng: random.Random) -> dict | None
 
 # --- rewards --------------------------------------------------------------------------
 
+def hint_penalty_per_hint(state: dict) -> float:
+    reduction = st.skill_bonus(state, "hint_mastery", content)
+    return round(max(content.HINT_PENALTY_MIN_PER_HINT,
+                     content.HINT_REWARD_PENALTY_PER_HINT - reduction), 4)
+
+
+def hint_reward_multiplier(state: dict, active: dict) -> float:
+    used = max(0, int(active.get("hints_used", 0)))
+    multiplier = 1.0 - used * hint_penalty_per_hint(state)
+    return round(max(content.HINT_REWARD_MIN_MULT, multiplier), 4)
+
+
 def budget_ratio(active: dict) -> float:
     if active.get("turns_max"):
         return max(0.0, active.get("turns_left", 0) / max(1, active["turns_max"]))
@@ -509,9 +554,13 @@ def reward_puzzle(state: dict, puzzle_type: str, target_level: int, rng: random.
     if active.get("mainframe"):
         mult *= content.MAINFRAME_REWARD_MULT
     diff_mult = max(0.5, target_level / max(1, level))
-    credits = int(rng.uniform(80, 160) * target_level * diff_mult * mult)
+    credits_before_hints = int(rng.uniform(80, 160) * target_level * diff_mult * mult)
     data = int(rng.uniform(40, 90) * target_level * diff_mult * mult)
-    xp = int(rng.uniform(30, 60) * (1 + target_level * 0.2) * mult)
+    xp_before_hints = int(rng.uniform(30, 60) * (1 + target_level * 0.2) * mult)
+    hints_used = max(0, int(active.get("hints_used", 0)))
+    hint_mult = hint_reward_multiplier(state, active)
+    credits = int(credits_before_hints * hint_mult)
+    xp = int(xp_before_hints * hint_mult)
     crypto = 0
     if rng.random() < min(0.6, 0.08 * target_level):
         crypto = int((rng.randint(3, 8) + target_level // 3) * mult)
@@ -527,8 +576,7 @@ def reward_puzzle(state: dict, puzzle_type: str, target_level: int, rng: random.
     consumable_drop = None
     drop_chance = 0.35 + st.skill_bonus(state, "drop", content) + gear_bonus(state, "drop")
     if rng.random() < drop_chance:
-        available = [cid for cid in content.CONSUMABLES if consumable_unlocked(state, cid)]
-        cid = rng.choice(available or ["hint"])
+        cid = random_consumable(state, rng)
         add_consumable(state, cid, 1)
         consumable_drop = content.CONSUMABLES[cid]["name"]
     gear_drop = roll_gear(state, target_level, rng)
@@ -539,15 +587,19 @@ def reward_puzzle(state: dict, puzzle_type: str, target_level: int, rng: random.
         state["crypto"] += bonus_crypto
 
     st.add_log(state, f"Solved {puzzle_type} (lv {target_level}): +{credits}cr +{data}data +{xp}xp"
-               + (f" +{crypto}crypto" if crypto else ""), "success")
+               + (f" +{crypto}crypto" if crypto else "")
+               + (f" (hints: {hints_used}, credit/XP ×{hint_mult:.0%})" if hints_used else ""), "success")
     return {"credits": credits, "data": data, "xp": xp, "crypto": crypto,
             "levels_gained": levels, "consumable_drop": consumable_drop,
-            "gear_drop": gear_drop, "reward_mult": mult, "bonus_crypto": bonus_crypto}
+            "gear_drop": gear_drop, "reward_mult": mult, "bonus_crypto": bonus_crypto,
+            "hints_used": hints_used, "hint_reward_mult": hint_mult,
+            "credits_before_hints": credits_before_hints, "xp_before_hints": xp_before_hints}
 
 
-def record_loss(state: dict, puzzle_type: str, target_level: int) -> dict:
+def record_loss(state: dict, puzzle_type: str, target_level: int,
+                active_override: dict | None = None) -> dict:
     state["breaches_lost"] = state.get("breaches_lost", 0) + 1
-    active = state.get("active") or {}
+    active = active_override if active_override is not None else (state.get("active") or {})
     credits_lost = 0
     mod = content.MODIFIERS.get(active.get("modifier") or "")
     if mod and mod.get("loss_credit_loss"):
@@ -561,7 +613,10 @@ def record_loss(state: dict, puzzle_type: str, target_level: int) -> dict:
 def tick_active(state: dict):
     from .puzzles import get_puzzle
     active = state.get("active")
-    if not active or active.get("status") != "active":
+    if not active:
+        return
+    active.setdefault("hints_used", 0)
+    if active.get("status") != "active":
         return
     puzzle = get_puzzle(active["type"])
     if hasattr(puzzle, "check_timeout"):
@@ -625,8 +680,7 @@ def open_crate(state: dict, crate_id: str, rng: random.Random) -> dict:
         state["data"] += amount
         result.update(kind="data", amount=amount)
     elif outcome == "consumable":
-        available = [cid for cid in content.CONSUMABLES if consumable_unlocked(state, cid)]
-        cid = rng.choice(available or ["hint"])
+        cid = random_consumable(state, rng)
         add_consumable(state, cid, 1)
         result.update(kind="consumable", item_id=cid, name=content.CONSUMABLES[cid]["name"],
                       icon=content.CONSUMABLES[cid]["icon"])
@@ -645,6 +699,61 @@ def open_crate(state: dict, crate_id: str, rng: random.Random) -> dict:
     st.add_log(state, f"Opened {crate['name']}: {outcome}.", "market")
     result["pity"] = pity
     return {"ok": True, "result": result}
+
+
+# --- credit gokast ------------------------------------------------------------------------
+
+def play_gokast(state: dict, bet_id: str, rng: random.Random) -> dict:
+    bet = next((item for item in content.GOKAST_BETS if item["id"] == bet_id), None)
+    if not bet:
+        return {"ok": False, "error": "Unknown gokast bet."}
+    odds = bet.get("odds", {})
+    if (not odds or any(not isinstance(weight, (int, float)) or weight < 0 for weight in odds.values())
+            or sum(odds.values()) <= 0):
+        return {"ok": False, "error": "Gokast odds are not configured correctly."}
+    for outcome in odds:
+        if outcome.startswith("gear_"):
+            rarity = outcome.split("_", 1)[1]
+            if not any(item["rarity"] == rarity for item in content.GEAR.values()):
+                return {"ok": False, "error": "Gokast gear is not configured correctly."}
+    price = int(bet["price"])
+    if price <= 0:
+        return {"ok": False, "error": "Gokast stake is not configured correctly."}
+    if state.get("credits", 0) < price:
+        return {"ok": False, "error": f"Requires {price} credits."}
+
+    state["credits"] -= price
+    tracking = state.setdefault("gokast", {})
+    tracking["plays"] = int(tracking.get("plays", 0)) + 1
+    tracking["wagered"] = int(tracking.get("wagered", 0)) + price
+    outcome = _weighted_outcome(bet["odds"], rng)
+    result = {"bet_id": bet_id, "name": bet["name"], "icon": bet["icon"],
+              "outcome": outcome, "kind": "nothing", "spent": price, "credit_return": 0}
+
+    if outcome == "consolation":
+        amount = int(bet["consolation_credits"])
+        state["credits"] += amount
+        result.update(kind="credits", amount=amount, credit_return=amount)
+    elif outcome == "break_even":
+        state["credits"] += price
+        result.update(kind="credits", amount=price, credit_return=price)
+    elif outcome == "jackpot":
+        credits = int(bet["jackpot_credits"])
+        data = int(bet["jackpot_data"])
+        crypto = int(bet["jackpot_crypto"])
+        state["credits"] += credits
+        state["data"] = state.get("data", 0) + data
+        state["crypto"] = int(state.get("crypto", 0)) + crypto
+        tracking["jackpots"] = int(tracking.get("jackpots", 0)) + 1
+        result.update(kind="jackpot", amount=credits, data=data, crypto=crypto, credit_return=credits)
+    elif outcome.startswith("gear_"):
+        rarity = outcome.split("_", 1)[1]
+        pool = [gid for gid, item in content.GEAR.items() if item["rarity"] == rarity]
+        gear = grant_gear(state, rng.choice(pool), rng)
+        result.update(kind="gear", gear=gear)
+
+    st.add_log(state, f"Played {bet['name']} (-{price}cr): {outcome}.", "market")
+    return {"ok": True, "gokast": result}
 
 
 # --- daily challenge ---------------------------------------------------------------------
@@ -727,7 +836,8 @@ def advance_mainframe(state: dict, rng: random.Random) -> dict:
     if stage > len(stages):
         return {"ok": False, "error": "Invalid Mainframe stage."}
     special = {"mainframe": {"tier": mainframe.get("tier", 5), "stage": stage,
-                             "stages": stages, "date": mainframe.get("date") or _utc_date()}}
+                             "stages": stages, "date": mainframe.get("date") or _utc_date(),
+                             "hints_used": int(active.get("hints_used", 0))}}
     result = start_puzzle(state, stages[stage - 1], int(mainframe.get("tier", 5)), rng, special=special)
     if result.get("ok"):
         st.add_log(state, f"Mainframe stage {stage}/2 started.", "info")

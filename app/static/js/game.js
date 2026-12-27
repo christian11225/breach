@@ -10,12 +10,13 @@ const G = {
   dailyLeaders: [],
   currentTab: "targets",
   puzzleFilter: "",
-  gridEndAt: 0,
-  gridTimer: null,
+  puzzleEndAt: 0,
+  puzzleTimer: null,
   signalPlayedId: 0,
   signalPlaying: false,
   ccSelection: [],
   packetMode: "move",
+  gokastPlaying: false,
 };
 
 const TAB_NAMES = {
@@ -90,20 +91,21 @@ function hideModal() { $("modal-backdrop").classList.add("hidden"); }
 function applyResult(data) {
   if (!data) return false;
   if (data.state) G.state = data.state;
-  if (data.ok === false || data.error) {
-    toast(data.error || "Action failed.", true);
-    render();
-    return false;
-  }
-  if (data.result) showCrateModal(data.result);
-  else if (data.reward || data.daily || data.mastery_unlocked) showRewardModal(data);
-  else if (data.lost) {
+  const failed = data.ok === false || !!data.error;
+  const hasReward = !!(data.reward || data.daily || data.mastery_unlocked);
+  if (hasReward) {
+    showRewardModal(data);
+    if (data.gokast) toast("Gokast result: " + data.gokast.outcome + ".");
+  } else if (data.gokast) showGokastModal(data.gokast);
+  else if (data.result) showCrateModal(data.result);
+  if (data.lost) {
     const lost = data.loss && data.loss.credits_lost ? " Lost " + data.loss.credits_lost + " credits." : "";
     toast("Puzzle failed." + lost, true);
-  } else if (data.message) toast(data.message);
+  } else if (failed) toast(data.error || "Action failed.", true);
+  else if (!hasReward && !data.gokast && !data.result && data.message) toast(data.message);
   if (data.mainframe_stage) toast("Mainframe stage " + data.mainframe_stage + " started.");
   render();
-  return true;
+  return !failed;
 }
 
 async function runAction(path, body) {
@@ -119,6 +121,7 @@ async function runAction(path, body) {
 async function refreshState() {
   const data = await api("/api/state");
   G.state = data.state;
+  return data;
 }
 async function refreshTargets() {
   const data = await api("/api/targets");
@@ -226,7 +229,8 @@ function riskTag(risk) {
 
 function difficultyText(t) {
   const d = t.difficulty || {};
-  if (t.type === "code_crack") return d.digits + " digits · symbols 0–" + (d.symbols - 1);
+  if (t.type === "code_crack") return d.digits + " digits · symbols 0–" + (d.symbols - 1) +
+    " · timer ×" + Number(d.time_mult || 1).toFixed(2);
   if (t.type === "grid_breach") return d.size + "×" + d.size + " grid · " + d.scramble + " scrambles";
   if (t.type === "signal_sequence") return d.length + " signals · " + d.speed_ms + " ms each";
   if (t.type === "circuit_route") return d.size + "×" + d.size + " tiles · " + d.scramble + " scrambles";
@@ -372,6 +376,8 @@ function puzzleHeader(a) {
   let html = '<div class="small dim mb">Target level ' + a.target_level;
   if (a.modifier) html += " · Modifier: <span class=\"amber\">" + esc(a.modifier) + "</span>";
   if (a.reward_mult && a.reward_mult !== 1) html += " · Reward ×" + a.reward_mult;
+  if (a.hints_used) html += " · <span class=\"amber\">Hints: " + a.hints_used + " · credits/XP ×" +
+    Math.round((a.hint_reward_mult === undefined ? 1 : a.hint_reward_mult) * 100) + "%</span>";
   if (a.mainframe) html += " · <span class=\"red\">Mainframe stage " + a.mainframe.stage + "/2</span>";
   if (a.daily) html += " · <span class=\"blue\">Daily Challenge</span>";
   return html + "</div>";
@@ -419,10 +425,10 @@ async function confirmAbandon() {
 async function useHint() {
   try {
     const data = await api("/api/puzzle/hint", "POST", {});
-    if (data.ok === false) { toast(data.error || "No hint available.", true); return; }
-    if (data.state) G.state = data.state;
-    if (data.message) toast(data.message);
-    render();
+    if (data.message && data.hint_reward_mult !== undefined) {
+      data.message += " Credit/XP reward is now " + Math.round(data.hint_reward_mult * 100) + "%.";
+    }
+    applyResult(data);
   } catch (e) { toast(e.message, true); }
 }
 async function useConsumable(itemId) { await runAction("/api/consumable/use", { item_id: itemId }); }
@@ -438,16 +444,24 @@ function codeCrackEndPanel(a) {
     "</span></p>" + actionButton("close-puzzle", "Continue", {}, "primary mt") + "</div>";
 }
 
+function puzzleTimerHtml(a) {
+  return '<div class="meter trace"><div class="meter-label"><span>Time left</span><span id="puzzle-time" class="amber">' +
+    a.time_left.toFixed(1) + 's</span></div><div class="bar"><div id="puzzle-timebar" style="width:' +
+    Math.min(100, (a.time_left / Math.max(1, a.time_max)) * 100) + '%"></div></div></div>';
+}
+
 function renderCodeCrack(a) {
   if (a.status !== "active") return puzzleHeader(a) + codeCrackEndPanel(a);
   const symbols = a.symbols_list || Array.from({ length: a.symbols }, (_, i) => String(i));
-  const history = (a.history || []).map(h =>
-    '<div class="small" style="font-family:var(--mono)"><span class="blue">' + esc(h.guess.join(" ")) +
+  const history = (a.history || []).map((h, index) =>
+    '<div class="small cc-history-row" style="font-family:var(--mono)"><span class="dim">#' + (index + 1) +
+    '</span> <span class="blue">' + esc(h.guess.join(" ")) +
     '</span> → <span class="green">' + h.exact + ' exact</span> · <span class="amber">' + h.partial +
     " partial</span></div>").join("");
-  let html = puzzleHeader(a) +
-    '<div class="small dim mb">' + a.digits + " digits · " + a.symbols + " symbols</div>" +
-    '<div class="hack-log" style="height:160px">' + (history || '<div class="dim">No guesses yet.</div>') + "</div>";
+  let html = puzzleHeader(a) + puzzleTimerHtml(a) +
+    '<div class="small dim mb">' + a.digits + " digits · " + a.symbols + " symbols · unlimited guesses until time expires</div>" +
+    '<div class="hack-log cc-history" data-cc-history data-session="' + esc(a.started_at || 0) + '">' +
+    (history || '<div class="dim">No guesses yet.</div>') + "</div>";
 
   const revealed = a.revealed || [];
   if (revealed.some(d => d !== null)) {
@@ -462,12 +476,12 @@ function renderCodeCrack(a) {
     symbols.map(sym => actionButton("cc-pick", esc(sym), { symbol: sym }, "small", false)).join("") +
     actionButton("cc-clear", "Clear", {}, "small danger") +
     actionButton("guess", "Guess ▸", {}, "small primary") + "</div>" +
-    '<div class="small dim mt">Attempts: ' + (a.turns_max - a.turns_left) + "/" + a.turns_max +
-    " · " + a.turns_left + " left</div></div>";
+    '<div class="small dim mt">Guesses: ' + (a.history || []).length + "</div></div>";
   html += '<div class="flex mt" style="gap:6px">' + hintButton(false) +
-    consumableButton("extra_turn", "🔁 Extra Turn", false) +
+    consumableButton("extra_time", "⏱️ +15s", false) +
     consumableButton("overclock", "🧨 Overclock", false) + "</div>";
   html += '<div class="center mt">' + actionButton("abandon", "Abandon", {}, "small danger") + "</div>";
+  G.puzzleEndAt = Date.now() + a.time_left * 1000;
   return html;
 }
 
@@ -519,11 +533,8 @@ async function submitGuess() {
 // ---------- Grid Breach ---------------------------------------------------------------
 
 function renderGridBreach(a) {
-  if (a.status !== "active") { stopGridTimer(); return puzzleEndPanel(a); }
-  let html = puzzleHeader(a);
-  html += '<div class="meter trace"><div class="meter-label"><span>Time left</span><span id="gb-time" class="amber">' +
-    a.time_left.toFixed(1) + 's</span></div><div class="bar"><div id="gb-timebar" style="width:' +
-    Math.min(100, (a.time_left / Math.max(1, a.time_max)) * 100) + '%"></div></div></div>' +
+  if (a.status !== "active") return puzzleEndPanel(a);
+  let html = puzzleHeader(a) + puzzleTimerHtml(a) +
     '<div class="pg-goal">Shut <b>every</b> port (make all cells green).<br><span class="small dim">Clicking flips that cell + neighbours. Moves: ' +
     a.moves + "</span></div>";
   const n = a.size;
@@ -541,33 +552,37 @@ function renderGridBreach(a) {
     '<div class="flex" style="gap:6px;justify-content:center">' + hintButton(false) +
     consumableButton("extra_time", "⏱️ +15s", false) + consumableButton("overclock", "🧨 Overclock", false) + "</div>" +
     '<div class="center mt">' + actionButton("abandon", "Abandon", {}, "small danger") + "</div>";
-  G.gridEndAt = Date.now() + a.time_left * 1000;
-  startGridTimer();
+  G.puzzleEndAt = Date.now() + a.time_left * 1000;
   return html;
 }
 
 async function cellClick(r, c) { await runAction("/api/puzzle/click", { r, c }); }
 
-function startGridTimer() {
-  if (G.gridTimer) return;
-  G.gridTimer = setInterval(() => {
+function startPuzzleTimer() {
+  if (G.puzzleTimer) return;
+  G.puzzleTimer = setInterval(() => {
     const a = G.state && G.state.active;
-    if (!a || a.type !== "grid_breach" || a.status !== "active") { stopGridTimer(); return; }
-    const remaining = Math.max(0, (G.gridEndAt - Date.now()) / 1000);
-    const timeEl = $("gb-time");
-    const barEl = $("gb-timebar");
+    if (!a || !["code_crack", "grid_breach"].includes(a.type) || a.status !== "active") {
+      stopPuzzleTimer();
+      return;
+    }
+    const remaining = Math.max(0, (G.puzzleEndAt - Date.now()) / 1000);
+    const timeEl = $("puzzle-time");
+    const barEl = $("puzzle-timebar");
     if (timeEl) {
       timeEl.textContent = remaining.toFixed(1) + "s";
       timeEl.className = remaining <= 5 ? "red" : "amber";
     }
     if (barEl) barEl.style.width = Math.min(100, (remaining / Math.max(1, a.time_max)) * 100) + "%";
     if (remaining <= 0) {
-      stopGridTimer();
-      refreshState().then(render).catch(() => {});
+      stopPuzzleTimer();
+      refreshState().then(data => applyResult(data)).catch(() => {});
     }
   }, 100);
 }
-function stopGridTimer() { if (G.gridTimer) { clearInterval(G.gridTimer); G.gridTimer = null; } }
+function stopPuzzleTimer() {
+  if (G.puzzleTimer) { clearInterval(G.puzzleTimer); G.puzzleTimer = null; }
+}
 
 // ---------- Signal Sequence -----------------------------------------------------------
 
@@ -757,27 +772,41 @@ function renderPuzzle() {
   const s = G.state;
   const container = $("puzzle-content");
   const a = s && s.active;
+  const oldHistory = container.querySelector("[data-cc-history]");
+  const historyState = oldHistory ? {
+    session: oldHistory.dataset.session,
+    scrollTop: oldHistory.scrollTop,
+    atBottom: oldHistory.scrollHeight - oldHistory.scrollTop - oldHistory.clientHeight < 4,
+  } : null;
+  const pageScroll = window.scrollY;
+  stopPuzzleTimer();
   if (!a) {
-    stopGridTimer();
     G.ccSelection = [];
     container.innerHTML = '<p class="dim">No active puzzle. Pick a target first.</p>' +
       actionButton("go-targets", "→ Browse targets", {}, "primary mt");
     return;
   }
   if (a.type === "code_crack") {
-    stopGridTimer();
     container.innerHTML = renderCodeCrack(a);
     renderCcDisplay();
+    const newHistory = container.querySelector("[data-cc-history]");
+    const sameSession = !!(historyState && historyState.session && historyState.session !== "0" &&
+      historyState.session === String(a.started_at || 0));
+    if (newHistory) {
+      if (sameSession && !historyState.atBottom) newHistory.scrollTop = historyState.scrollTop;
+      else newHistory.scrollTop = newHistory.scrollHeight;
+    }
+    if (sameSession) window.scrollTo(0, pageScroll);
   }
   else if (a.type === "grid_breach") container.innerHTML = renderGridBreach(a);
   else if (a.type === "signal_sequence") {
-    stopGridTimer();
     container.innerHTML = renderSignalSequence(a);
     maybePlaySignal(a);
-  } else if (a.type === "circuit_route") { stopGridTimer(); container.innerHTML = renderCircuitRoute(a); }
-  else if (a.type === "logic_lock") { stopGridTimer(); container.innerHTML = renderLogicLock(a); }
-  else if (a.type === "packet_path") { stopGridTimer(); container.innerHTML = renderPacketPath(a); }
+  } else if (a.type === "circuit_route") container.innerHTML = renderCircuitRoute(a);
+  else if (a.type === "logic_lock") container.innerHTML = renderLogicLock(a);
+  else if (a.type === "packet_path") container.innerHTML = renderPacketPath(a);
   else container.innerHTML = '<p class="dim">Unknown puzzle type.</p>';
+  if (["code_crack", "grid_breach"].includes(a.type) && a.status === "active") startPuzzleTimer();
 }
 
 // ---------- skills ----------------------------------------------------------------------
@@ -929,7 +958,7 @@ function renderGear() {
       '<span class="rarity-tag">' + esc(g.rarity) + "</span></div>" +
       '<div class="desc">' + esc(g.desc) + "</div>" +
       actionButton("gear", isEquipped ? "Unequip" : "Equip", { uid: g.uid }, isEquipped ? "small" : "small primary") + "</div>";
-  }).join("") : '<p class="dim small">No permanent gear yet. Solve puzzles or open crypto crates.</p>';
+  }).join("") : '<p class="dim small">No permanent gear yet. Solve puzzles, open crypto crates or try the gokast.</p>';
 
   let titles = actionButton("title", "No title", { title: "" }, "small", !s.active_title);
   (s.titles || []).forEach(title => {
@@ -950,6 +979,12 @@ async function toggleGear(uid) { await runAction("/api/gear/toggle", { uid }); }
 
 function oddsText(crate) {
   return Object.keys(crate.odds).map(key => key.replace("gear_", "") + " " + crate.odds[key] + "%").join(" · ");
+}
+
+function gokastOddsText(bet) {
+  const labels = { nothing: "no prize", consolation: "small credits", break_even: "bet back",
+    jackpot: "jackpot", gear_rare: "rare gear", gear_epic: "epic gear", gear_legendary: "legendary gear" };
+  return Object.keys(bet.odds).map(key => (labels[key] || key) + " " + bet.odds[key] + "%").join(" · ");
 }
 
 function renderShop() {
@@ -975,6 +1010,23 @@ function renderShop() {
       actionButton("craft", "Craft", { item: id }, "small", craftDisabled) + "</div></div>";
   }).join("") : '<p class="dim center mt">No items match this filter.</p>';
 
+  const bets = G.content ? (G.content.gokast_bets || []) : [];
+  const tracking = s.gokast || { plays: 0, jackpots: 0, wagered: 0 };
+  let gokastHtml = '<p class="small dim">Plays: ' + (tracking.plays || 0) + " · Jackpots: " +
+    (tracking.jackpots || 0) + " · Total wagered: " + fmt(tracking.wagered || 0) + " cr</p>";
+  if (G.puzzleFilter) gokastHtml += '<p class="small dim">Gokast has random rewards and is not filtered.</p>';
+  bets.forEach(bet => {
+    gokastHtml += '<div class="card" data-gokast-id="' + esc(bet.id) + '"><div class="row"><span class="title">' +
+      esc(bet.icon) + " " + esc(bet.name) + '</span><span class="tag amber">' + fmt(bet.price) + " cr</span></div>" +
+      '<div class="desc">' + esc(bet.desc) + "</div>" +
+      '<div class="small dim">Odds: ' + esc(gokastOddsText(bet)) + "</div>" +
+      '<div class="small amber">Jackpot: ' + fmt(bet.jackpot_credits) + " cr + " + fmt(bet.jackpot_data) +
+      " data + " + bet.jackpot_crypto + " crypto</div>" +
+      '<div class="row mt">' + actionButton("gokast", "Play " + fmt(bet.price) + " cr", { id: bet.id },
+        "small primary gokast-bet", s.resources.credits < bet.price || G.gokastPlaying) + "</div></div>";
+  });
+  $("gokast-list").innerHTML = gokastHtml;
+
   const crates = G.content ? G.content.crates : {};
   const pity = s.crate_pity || {};
   const weekly = G.crateInfo && G.crateInfo.weekly_cosmetic;
@@ -997,6 +1049,16 @@ function renderShop() {
 async function buyItem(id) { await runAction("/api/shop/buy", { item_id: id }); }
 async function craftItem(id) { await runAction("/api/shop/craft", { item_id: id }); }
 async function openCrate(id) { await runAction("/api/crates/open", { crate_id: id }); }
+async function playGokast(id) {
+  if (G.gokastPlaying) return;
+  G.gokastPlaying = true;
+  if (G.currentTab === "shop") renderShop();
+  try { await runAction("/api/gokast/play", { bet_id: id }); }
+  finally {
+    G.gokastPlaying = false;
+    if (G.currentTab === "shop") renderShop();
+  }
+}
 
 // ---------- operations ---------------------------------------------------------------------
 
@@ -1112,6 +1174,8 @@ function showRewardModal(data) {
         (r.bonus_crypto ? ' · <span class="amber">bonus +' + r.bonus_crypto + " ₿</span>" : "") + "</p>";
     }
     if (r.reward_mult && r.reward_mult !== 1) html += '<p class="center small amber">Reward multiplier ×' + r.reward_mult + "</p>";
+    if (r.hints_used) html += '<p class="center small amber">Hints used: ' + r.hints_used + " · credits & XP ×" +
+      Math.round(r.hint_reward_mult * 100) + "%</p>";
     if (r.consumable_drop) html += '<p class="center mt">🎁 Consumable: <b>' + esc(r.consumable_drop) + "</b></p>";
     html += gearRevealHtml(r.gear_drop);
   }
@@ -1142,6 +1206,27 @@ function showCrateModal(result) {
       (cosmetic.duplicate ? "Duplicate converted to +" + cosmetic.data + " data." : esc(cosmetic.desc)) + "</div></div>";
   }
   html += '<p class="center small dim">Next pity count: ' + result.pity + "</p>" +
+    actionButton("close-modal", "Continue", {}, "primary block mt");
+  showModal(html);
+}
+
+function showGokastModal(result) {
+  let html = "<h2>// " + esc(result.name || "GOKAST") + "</h2>" +
+    '<p class="center small dim">Stake: ' + fmt(result.spent) + " credits</p>";
+  if (result.kind === "nothing") {
+    html += '<div class="big red">NO PRIZE</div><p class="center small">The gokast keeps this stake.</p>';
+  } else if (result.outcome === "break_even") {
+    html += '<div class="big amber">BET BACK</div><p class="center small">You recovered ' + fmt(result.amount) + " credits.</p>";
+  } else if (result.kind === "jackpot") {
+    html += '<div class="big amber">🎰 JACKPOT!</div><p class="center">+' + fmt(result.amount) + " credits</p>" +
+      '<p class="center small">+' + fmt(result.data) + " data · +" + result.crypto + " crypto</p>";
+  } else if (result.kind === "credits") {
+    html += '<div class="big green">+' + fmt(result.amount) + " credits</div>";
+  } else if (result.kind === "gear") {
+    html += gearRevealHtml(result.gear);
+  }
+  const net = (result.credit_return || 0) - result.spent;
+  html += '<p class="center small dim">Credit balance change: ' + (net >= 0 ? "+" : "") + fmt(net) + " cr</p>" +
     actionButton("close-modal", "Continue", {}, "primary block mt");
   showModal(html);
 }
@@ -1245,6 +1330,7 @@ async function handleAction(el) {
   if (action === "buy") return buyItem(d.item);
   if (action === "craft") return craftItem(d.item);
   if (action === "crate") return openCrate(d.id);
+  if (action === "gokast") return playGokast(d.id);
   if (action === "title") return runAction("/api/title", { title: d.title || "" });
   if (action === "daily-start") return startDaily();
   if (action === "mainframe-start") return startMainframe();
@@ -1257,6 +1343,13 @@ document.addEventListener("click", event => {
   if (!el || el.disabled || !el.dataset.action) return;
   handleAction(el).catch(error => toast(error.message, true));
 });
+
+function puzzlePollSignature(active) {
+  if (!active) return "";
+  const comparable = Object.assign({}, active);
+  delete comparable.time_left; // the lightweight timer updates this without a full render
+  return JSON.stringify(comparable);
+}
 
 // ---------- boot --------------------------------------------------------------------------------
 
@@ -1280,10 +1373,13 @@ async function boot() {
   render();
   if (G.state.active) switchTab("puzzle");
   setInterval(() => {
-    refreshState().then(() => {
+    const previousSignature = puzzlePollSignature(G.state.active);
+    refreshState().then(data => {
+      const changed = previousSignature !== puzzlePollSignature(G.state.active);
+      if (data.lost || data.reward || data.mastery_unlocked) { applyResult(data); return; }
       renderResbar();
       renderPuzzleTabButton();
-      if (G.currentTab === "puzzle" && !G.signalPlaying) renderPuzzle();
+      if (changed && G.currentTab === "puzzle" && !G.signalPlaying) renderPuzzle();
     }).catch(() => {});
   }, 5000);
 }

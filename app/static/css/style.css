@@ -127,6 +127,7 @@ button.btn.primary { background: var(--green-dim); color: #061206; font-weight: 
 button.btn.primary:hover:not(:disabled) { background: var(--green); }
 button.btn.danger { color: var(--red); border-color: var(--red); }
 button.btn.small { padding: 6px 10px; min-height: 34px; font-size: 0.75rem; }
+button.btn.gokast-bet { min-height: 44px; }
 button.btn.block { width: 100%; }
 
 /* ---------- forms ---------- */
@@ -188,6 +189,8 @@ label { display: block; font-size: 0.75rem; color: var(--text-dim); margin: 12px
   display: flex; flex-direction: column;
 }
 .hack-log div { padding: 1px 0; }
+.cc-history { display: block; height: 220px; overscroll-behavior: contain; scroll-behavior: auto; }
+.cc-history-row { flex: none; white-space: nowrap; }
 .hack-log .exploit { color: var(--red); }
 .hack-log .stealth { color: var(--blue); }
 .hack-log .utility { color: var(--amber); }
@@ -640,4 +643,6 @@ body.theme-violet { --green: #cc66ff; --green-dim: #7733aa; --text: #dfc8e6; }
   .signal-btn { min-height: 76px; }
   .circuit-cell, .packet-cell { min-height: 58px; }
   .circuit-cell { font-size: 1.8rem; }
+  .cc-history { height: 180px; }
+  .cc-history-row { white-space: normal; }
 }

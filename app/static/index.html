@@ -111,7 +111,7 @@
       <div id="consumables-list"></div>
     </div>
     <div class="panel">
-      <h2>// PERMANENT GEAR <span class="dim">— rare drops and crates, never sold directly</span></h2>
+      <h2>// PERMANENT GEAR <span class="dim">— rare drops, crates and gokast prizes, never fixed-price</span></h2>
       <div id="gear-list"></div>
     </div>
     <div class="panel">
@@ -127,6 +127,11 @@
       <h2>// CONSUMABLE SHOP <span class="dim">— credits</span></h2>
       <p class="dim small mb">Buy supplies with credits or craft them cheaper with credits + data. Advanced items require a researched blueprint.</p>
       <div id="shop-list"></div>
+    </div>
+    <div class="panel" style="border-color:var(--red)">
+      <h2 style="color:var(--red)">// 🎰 CREDIT GOKAST <span class="dim">— fixed stakes, rare jackpots</span></h2>
+      <p class="dim small mb">Spend fictional game credits on fixed bets. Odds are public, most plays lose credits, and permanent gear is only a rare random prize.</p>
+      <div id="gokast-list"></div>
     </div>
     <div class="panel" style="border-color:var(--amber)">
       <h2 style="color:var(--amber)">// ₿ CRYPTO CRATES <span class="dim">— crypto only</span></h2>
@@ -163,7 +168,7 @@
         <p>Pick a target and solve its puzzle before your budget runs out. Target level sets difficulty; your own level, skills and gear set your budget. Higher targets pay more but can be intentionally impossible at low levels.</p></div>
       <div class="help-section"><h3>// THE SIX PUZZLES</h3>
         <ul>
-          <li><b>🔐 Code Crack:</b> deduce a code using exact (right place) and partial (wrong place) counts.</li>
+          <li><b>🔐 Code Crack:</b> deduce 3–5 digits from six symbols before the timer expires. Exact means right digit and place; partial means right digit but wrong place. Guesses are unlimited until time runs out, and numbered history keeps your scroll position.</li>
           <li><b>🔌 Grid Breach:</b> shut every port before time expires; clicking flips neighbours.</li>
           <li><b>📡 Signal Sequence:</b> watch and repeat a growing color sequence. Wrong input costs a life.</li>
           <li><b>🧭 Circuit Route:</b> rotate tiles to connect source and sink within your move limit.</li>
@@ -173,18 +178,21 @@
       </div>
       <div class="help-section"><h3>// CURRENCIES</h3>
         <ul>
-          <li><span class="green">Credits</span> buy consumables and pay for crafting.</li>
+          <li><span class="green">Credits</span> buy consumables, pay for crafting and fund fixed-stake gokast bets.</li>
           <li><span class="blue">Data</span> unlocks Research, blueprints, board rerolls, modifier scans and skill respecs.</li>
           <li><span class="amber">Crypto</span> buys loot crates. Cosmetics and duplicate conversion provide additional value.</li>
         </ul>
       </div>
       <div class="help-section"><h3>// CONSUMABLES &amp; GEAR</h3>
         <p>Consumables are single-use. Hints reveal a correct action; other items add turns, time, lives, scans, replays, shields or undo a move. Overclock doubles rewards but cuts remaining budget by 25%.</p>
-        <p>Permanent gear is rare and comes only from puzzle drops or crypto crates. Equip it in Gear. Duplicates convert to data.</p></div>
+        <p><b>Hint reward penalty:</b> every hint used reduces the credits and XP earned on a win by 10% per hint, down to a minimum multiplier of 25%. Data, crypto and drops are not reduced. Intuition gives no free hints; each rank reduces this penalty by 2%. The rare Oracle Chip gives one hint per puzzle, but using it counts toward the penalty too.</p>
+        <p>Permanent gear is rare and comes only from puzzle drops, crypto crates or random gokast prizes. Equip it in Gear. Duplicates convert to data.</p></div>
       <div class="help-section"><h3>// MODIFIERS</h3>
         <p>Encrypted reduces budget, No Hints disables hints, Unstable randomizes budget, Honeypot costs credits on failure and Bonus Objective pays crypto when you finish with at least 25% budget left. Unknown modifiers can be scanned with data.</p></div>
       <div class="help-section"><h3>// CRATES</h3>
         <p>Crates cost only crypto and show their exact odds. A pity timer guarantees an epic or legendary result after enough opens. Common results are supplies; rarer results are permanent gear or cosmetics.</p></div>
+      <div class="help-section"><h3>// CREDIT GOKAST</h3>
+        <p>The gokast uses only fictional game credits and three fixed stakes. Every outcome and its probability are shown before you play. Most plays lose some or all of the stake; jackpots and permanent gear are deliberately rare. There is no pity timer and no real-money payment.</p></div>
       <div class="help-section"><h3>// OPERATIONS &amp; MASTERY</h3>
         <p>The Daily Challenge uses a fixed seed for players at the same level and awards a score plus bonus crypto and data. Mainframe unlocks at level 5 and consists of two puzzle stages with multiplied rewards; one attempt per day.</p>
         <p>Solving 10, 50 and 100 puzzles of one type unlocks mastery rewards and titles. Select an unlocked title in Gear.</p></div>

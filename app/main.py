@@ -187,9 +187,9 @@ def _clear_login_rate_limit(ip: str):
 
 # --- state helper -------------------------------------------------------------------
 
-def _settle(state: dict, payload: dict):
+def _settle(state: dict, payload: dict, active_override: dict | None = None):
     """Grant rewards / record losses exactly once when a puzzle finishes."""
-    active = state.get("active")
+    active = active_override if active_override is not None else state.get("active")
     if not active or active.get("rewarded"):
         return
     if active.get("status") == "won":
@@ -211,7 +211,8 @@ def _settle(state: dict, payload: dict):
             payload["mainframe_complete"] = mainframe
     elif active.get("status") == "lost":
         active["rewarded"] = True
-        payload["loss"] = engine.record_loss(state, active["type"], active["target_level"])
+        payload["loss"] = engine.record_loss(state, active["type"], active["target_level"],
+                                             active_override=active)
         payload["lost"] = True
         daily = active.get("daily")
         if daily:
@@ -230,8 +231,14 @@ def with_state(user: dict, fn):
         else:
             state = st.migrate(state)
         engine.tick_active(state)
+        previous_active = state.get("active")
         payload = fn(state) or {}
+        if (previous_active and previous_active.get("status") == "lost"
+                and state.get("active") is not previous_active):
+            _settle(state, payload, previous_active)
         _settle(state, payload)
+        if payload.pop("_clear_active_after_settle", False):
+            state["active"] = None
         mastery = engine.check_mastery(state)
         if mastery:
             payload["mastery_unlocked"] = mastery
@@ -250,6 +257,8 @@ def public_state(state: dict, user: dict) -> dict:
             for key in ("modifier", "reward_mult", "no_hints", "bonus", "daily", "mainframe", "rewarded"):
                 if key in active:
                     active_view[key] = active[key]
+            active_view["hints_used"] = int(active.get("hints_used", 0))
+            active_view["hint_reward_mult"] = engine.hint_reward_multiplier(state, active)
     xp_need = st.xp_for_level(state["level"])
     return {
         "user": {"username": user["username"], "is_admin": bool(user["is_admin"]),
@@ -263,7 +272,7 @@ def public_state(state: dict, user: dict) -> dict:
         "skills": state.get("skills", {}),
         "specialization": state.get("specialization", ""),
         "consumables": state.get("consumables", {}),
-        "gear": state.get("gear", []),
+        "gear": engine.gear_view(state),
         "equipped": state.get("equipped", []),
         "research": state.get("research", []),
         "scanned_targets": state.get("scanned_targets", []),
@@ -272,6 +281,7 @@ def public_state(state: dict, user: dict) -> dict:
         "active_title": state.get("active_title", ""),
         "mastery": state.get("mastery", []),
         "crate_pity": state.get("crate_pity", {}),
+        "gokast": state.get("gokast", {"plays": 0, "jackpots": 0, "wagered": 0}),
         "budgets": {pt: engine.budget(state, pt) for pt in content.PUZZLE_TYPES},
         "reroll_cost": engine.reroll_cost(state),
         "scan_cost": engine.scan_cost(state),
@@ -659,6 +669,7 @@ def api_content(user: dict = Depends(full_user)):
         "modifiers": {mid: {"name": mod["name"], "icon": mod["icon"]}
                       for mid, mod in content.MODIFIERS.items()},
         "crates": content.CRATES,
+        "gokast_bets": content.GOKAST_BETS,
         "cosmetics": content.COSMETICS,
         "mastery_tiers": content.MASTERY_TIERS,
         "max_target_ahead": MAX_TARGET_AHEAD,
@@ -789,8 +800,8 @@ def api_puzzle_hint(user: dict = Depends(full_user)):
 @app.post("/api/puzzle/abandon")
 def api_puzzle_abandon(user: dict = Depends(full_user)):
     def fn(s):
-        s["active"] = None
-        return {"ok": True}
+        # Settle a just-expired loss before clearing; intentional abandons have no loss to settle.
+        return {"ok": True, "_clear_active_after_settle": True}
     return with_state(user, fn)
 
 
@@ -888,6 +899,15 @@ def api_crates(user: dict = Depends(full_user)):
 @app.post("/api/crates/open")
 def api_crate_open(body: CrateBody, user: dict = Depends(full_user)):
     return with_state(user, lambda s: engine.open_crate(s, body.crate_id, random))
+
+
+class GokastBody(BaseModel):
+    bet_id: str
+
+
+@app.post("/api/gokast/play")
+def api_gokast_play(body: GokastBody, user: dict = Depends(full_user)):
+    return with_state(user, lambda s: engine.play_gokast(s, body.bet_id, random))
 
 
 class TitleBody(BaseModel):

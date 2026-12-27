@@ -73,7 +73,7 @@ def make_time_generous():
     active = state.get("active")
     if not active:
         return
-    if active["type"] == "grid_breach":
+    if active.get("time_max"):
         active["deadline"] = time.time() + 999
         active["time_max"] = 999
     if active.get("turns_max"):
@@ -289,10 +289,10 @@ with TestClient(app) as c:
     state["research"].append("bp_overclock")
     save(state)
     r = start("code_crack", 1)
-    turns = load()["active"]["turns_left"]
+    deadline = load()["active"]["deadline"]
     r = post("/api/consumable/use", {"item_id": "overclock"})
     check("overclock doubles reward multiplier", r.json()["state"]["active"]["reward_mult"] == 2)
-    check("overclock reduces budget", r.json()["state"]["active"]["turns_left"] < turns)
+    check("overclock reduces remaining time", load()["active"]["deadline"] < deadline)
     r = solve_active()
     check("overclock applies to reward", r.json().get("reward", {}).get("reward_mult") == 2)
 
@@ -334,8 +334,12 @@ with TestClient(app) as c:
     # Encrypted reduces budget and increases reward multiplier.
     r = start_assigned_modifier("encrypted", "code_crack")
     check("encrypted target starts", r.json().get("ok") is True)
-    normal_turns = engine.budget(load(), "code_crack")["turns"]
-    check("encrypted reduces budget", load()["active"]["turns_left"] < normal_turns)
+    normal_time = engine.budget(load(), "code_crack")["time"]
+    active = load()["active"]
+    reduced_budget = max(1, int(normal_time * 0.8 + 0.5))
+    target_mult = content.target_difficulty("code_crack", active["target_level"])["time_mult"]
+    expected_time = max(15, int(reduced_budget * target_mult + 0.5))
+    check("encrypted reduces timer budget", active["time_max"] == expected_time and expected_time < normal_time)
     check("encrypted reward multiplier", load()["active"]["reward_mult"] == 1.5)
     post("/api/puzzle/abandon")
     # Honeypot charges credits on failure.
@@ -348,8 +352,10 @@ with TestClient(app) as c:
     wrong = [str((int(d) + 1) % active["symbols"]) for d in active["code"]]
     if wrong == active["code"]:
         wrong = [str((int(d) + 2) % active["symbols"]) for d in active["code"]]
-    for _ in range(active["turns_left"]):
-        r = post("/api/puzzle/guess", {"guess": wrong})
+    state = load()
+    state["active"]["deadline"] = time.time() - 1
+    save(state)
+    r = post("/api/puzzle/guess", {"guess": wrong})
     check("honeypot loss recorded", r.json().get("lost") is True)
     check("honeypot charges 10 percent", r.json().get("loss", {}).get("credits_lost") == 100)
     post("/api/puzzle/abandon")
@@ -363,11 +369,11 @@ with TestClient(app) as c:
     fresh()
     r = post("/api/skill/upgrade", {"skill_id": "specialist"})
     check("specialist skill upgrades", r.json().get("ok") is True)
-    before = engine.budget(load(), "code_crack")["turns"]
+    before = engine.budget(load(), "code_crack")["time"]
     r = post("/api/skill/specialize", {"puzzle_type": "code_crack"})
     check("specialization selected", r.json().get("ok") is True)
-    after = engine.budget(load(), "code_crack")["turns"]
-    check("specialization boosts chosen puzzle", after == before + 1)
+    after = engine.budget(load(), "code_crack")["time"]
+    check("specialization boosts chosen puzzle", after == before + 3)
     r = post("/api/skill/respec")
     check("respec works", r.json().get("ok") is True and r.json().get("refunded") == 1)
     check("respec clears skills", load()["skills"] == {} and load()["specialization"] == "")
@@ -479,7 +485,7 @@ with TestClient(app) as c:
     check("Code Crack uses persistent selection", "ccSelection: []" in js and "function renderCcDisplay()" in js and "renderCcDisplay();" in js)
     check("Code Crack has digit buttons", 'action === "cc-pick"' in js and 'id="cc-symbols"' in js and 'id="cc-display"' in js)
     check("Code Crack text input removed", "cc-input" not in js)
-    check("Code Crack uses Dark Echo log and vault UI", 'class="hack-log"' in js and "VAULT CRACKED" in js and "VAULT LOCKED DOWN" in js)
+    check("Code Crack uses Dark Echo log and vault UI", 'class="hack-log cc-history"' in js and "VAULT CRACKED" in js and "VAULT LOCKED DOWN" in js)
     check("partial scoring handles wrong places", code_crack._score(list("123"), list("312")) == (0, 3))
     check("partial scoring handles duplicates", code_crack._score(list("414"), list("441")) == (1, 2))
     check("partial scoring excludes exact duplicates", code_crack._score(list("111"), list("112")) == (2, 0))

@@ -8,14 +8,15 @@ Every target is a real puzzle with a limited budget. Solve puzzles to earn curre
 - **Target level sets difficulty.** Higher targets have larger or faster puzzles and better rewards.
 - **Player level sets budget.** Your own level, skills and equipped gear determine turns, seconds, lives, scans and replays. High targets are intentionally near-impossible at low levels.
 - **Consumables are single-use.** They provide hints, extra budget, replays, shields, undo and risk/reward effects.
-- **Permanent gear is rare.** It comes only from puzzle drops or crypto crates, never direct credit sales. Duplicates convert to data.
+- **Hints reduce rewards.** Each hint used lowers credit and XP rewards by 10% per hint, down to 25%. Intuition reduces this penalty instead of granting free hints; data and crypto are unaffected.
+- **Permanent gear is rare.** It comes only from puzzle drops, crypto crates or random gokast prizes, never fixed-price sales. Duplicates convert to data.
 - **Levels are infinite.** Every level grants a skill point; the XP curve grows gradually.
 
 ## Six puzzle types
 
 | Puzzle | Skill tested | Budget |
 |---|---|---|
-| 🔐 Code Crack | Deduction with exact/partial feedback | Guesses |
+| 🔐 Code Crack | Deduction with exact/partial feedback | Seconds; 3–5 digits and six symbols |
 | 🔌 Grid Breach | Lights-Out logic under pressure | Seconds |
 | 📡 Signal Sequence | Simon-says memory | Lives and replays |
 | 🧭 Circuit Route | Spatial planning with rotating tiles | Moves |
@@ -26,7 +27,7 @@ The last four are unlocked through the Research Lab. Every puzzle supports hints
 
 ## Currencies
 
-- **Credits:** buy consumables and pay the credit part of crafting.
+- **Credits:** buy consumables, pay the credit part of crafting and play fixed-stake gokast bets with transparent odds and rare jackpots.
 - **Data:** research puzzle types, modifiers and blueprints; craft items; reroll targets; scan modifiers; respec skills.
 - **Crypto:** buy loot crates. Crates have transparent odds, pity timers, weekly cosmetics and duplicate-to-data conversion.
 
@@ -35,7 +36,7 @@ The last four are unlocked through the Research Lab. Every puzzle supports hints
 - **Skills:** general budget skills plus Coolhead, Scanner, Muscle Memory, Scavenger, Specialist and Efficient. Specialist boosts one chosen puzzle type. Full respec is available for data.
 - **Modifiers:** Encrypted, No Hints, Unstable, Honeypot and Bonus Objective. Unknown modifier details can be scanned with data.
 - **Daily Challenge:** a fixed-seed puzzle for players at the same level, with score bonuses and a leaderboard.
-- **Mainframe:** a two-stage boss operation from level 5, with multiplied final rewards and one attempt per UTC day.
+- **Mainframe:** a two-stage boss operation from level 5, with multiplied final rewards and one attempt per UTC day. Hint usage carries across both stages.
 - **Mastery:** 10/50/100 solves per puzzle type grant data, crypto and selectable titles. Crates can also unlock cosmetic terminal themes.
 
 ## Accounts and security
@@ -60,8 +61,9 @@ Open http://localhost:8097. The first admin is created from the environment on f
 ## Tests
 
 ```bash
-venv/bin/python test_breach.py                 # original end-to-end regression: 83 checks
+venv/bin/python test_breach.py                 # original end-to-end regression: 90 checks
 venv/bin/python test_expansion.py              # full expansion integration: 141 checks
+venv/bin/python test_balance_update.py         # timer/hint/gokast balance: 62 checks
 venv/bin/python test_puzzle_signal_logic.py    # Signal/Logic modules: 166 checks
 venv/bin/python test_puzzle_circuit_packet.py  # Circuit/Packet modules: 10 unittest cases
 ```
