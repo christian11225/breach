@@ -513,6 +513,9 @@ with TestClient(app) as c:
     check("level-up popup shows old new level and skill points", all(marker in js for marker in ("function levelUpHeroHtml", "data-old-level", "data-new-level", "data-levels-gained", "levelWord", "pointWord", "Total available:")))
     check("level-up popup preserves puzzle rewards and normal modal", all(marker in js for marker in ("const levelUp = levelsGained > 0", "PUZZLE REWARD", "r.consumable_drop", "gearRevealHtml(r.gear_drop)", '"MAINFRAME COMPLETE" : "REWARD"')))
     check("level-up popup has animation and reduced-motion support", all(marker in css for marker in (".level-up-hero", ".level-up-rewards", "@keyframes levelUpGlow", "@keyframes levelUpIcon", "prefers-reduced-motion: reduce")))
+    check("puzzle filter state and click actions exist", all(marker in js for marker in ('puzzleFilter: ""', "function puzzleMatchesFilter", 'action === "filter-puzzle"', 'action === "clear-puzzle-filter"')))
+    check("puzzle legend buttons expose selection and reset", all(marker in js for marker in ('data-action="filter-puzzle"', "aria-pressed", "puzzle-filter-clear", "Show all", "puzzle-filter-status")))
+    check("skills shop and specialization honor puzzle filter", all(marker in js for marker in ("filter(id => puzzleMatchesFilter(skills[id].puzzles))", "filter(id => puzzleMatchesFilter(items[id].puzzles))", "isPuzzleUnlocked(ptype) && puzzleMatchesFilter([ptype])", "Crates have random rewards and are not filtered")) and "button.puzzle-legend-item.selected" in css)
 
 print(f"\nPASSED: {passed} FAILED: {failed}")
 sys.exit(1 if failed else 0)

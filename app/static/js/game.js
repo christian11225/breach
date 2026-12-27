@@ -9,6 +9,7 @@ const G = {
   crateInfo: null,
   dailyLeaders: [],
   currentTab: "targets",
+  puzzleFilter: "",
   gridEndAt: 0,
   gridTimer: null,
   signalPlayedId: 0,
@@ -799,16 +800,30 @@ function puzzleApplicability(puzzles, label) {
     types.map(puzzleDot).join("") + "</span></div>";
 }
 
+function puzzleMatchesFilter(puzzles) {
+  return !G.puzzleFilter || (puzzles || []).includes(G.puzzleFilter);
+}
+
 function renderPuzzleLegend(id) {
   const container = $(id);
   if (!container) return;
   const types = G.content && G.content.puzzle_types ? Object.keys(G.content.puzzle_types) : [];
-  container.innerHTML = '<div class="small dim puzzle-legend-title">Puzzle colors — dots show where skills and items work:</div>' +
-    '<div class="puzzle-legend-items">' + types.map(ptype => {
+  if (G.puzzleFilter && !types.includes(G.puzzleFilter)) G.puzzleFilter = "";
+  const selected = G.puzzleFilter;
+  const selectedDef = selected ? G.content.puzzle_types[selected] : null;
+  container.innerHTML = '<div class="puzzle-legend-header"><div class="small dim puzzle-legend-title">Puzzle colors — click to filter:</div>' +
+    actionButton("clear-puzzle-filter", "↺ Show all", {}, "small puzzle-filter-clear" + (selected ? "" : " hidden"), false) +
+    '</div><div class="puzzle-legend-items">' + types.map(ptype => {
       const def = G.content.puzzle_types[ptype];
-      return '<div class="puzzle-legend-item" data-puzzle="' + esc(ptype) + '">' + puzzleDot(ptype) +
-        "<span>" + esc(def.icon) + " " + esc(def.name) + "</span></div>";
-    }).join("") + "</div>";
+      const active = selected === ptype;
+      return '<button type="button" class="puzzle-legend-item' + (active ? " selected" : "") +
+        '" data-action="filter-puzzle" data-puzzle="' + esc(ptype) + '" aria-pressed="' + active +
+        '" aria-label="Toggle filter for ' + esc(def.name) + '" title="Toggle filter for ' + esc(def.name) +
+        '" style="--puzzle-color:' + esc(PUZZLE_COLORS[ptype] || "#6a8a6a") + '">' +
+        puzzleDot(ptype) + "<span>" + esc(def.icon) + " " + esc(def.name) + "</span></button>";
+    }).join("") + "</div>" +
+    (selected ? '<div class="small dim puzzle-filter-status">Showing only <b>' + esc(selectedDef.name) +
+      "</b>. Click the color again or <b>Show all</b> to reset.</div>" : "");
 }
 
 function isPuzzleUnlocked(ptype) {
@@ -840,7 +855,9 @@ function renderSkills() {
   renderPuzzleLegend("skills-puzzle-legend");
   $("skills-sp").textContent = s.skill_points;
   const skills = G.content ? G.content.skills : {};
-  $("skills-list").innerHTML = Object.keys(skills).map(id => skillRow(id, skills[id])).join("");
+  const skillIds = Object.keys(skills).filter(id => puzzleMatchesFilter(skills[id].puzzles));
+  $("skills-list").innerHTML = skillIds.length ? skillIds.map(id => skillRow(id, skills[id])).join("") :
+    '<p class="dim center mt">No skills match this filter.</p>';
   const rank = (s.skills || {}).specialist || 0;
   if (!rank) {
     $("specialization-content").innerHTML = '<p class="dim">Unlock the Specialist skill to choose one puzzle type for a focused budget boost.</p>';
@@ -848,14 +865,21 @@ function renderSkills() {
   }
   const currentDef = s.specialization ? G.content.puzzle_types[s.specialization] : null;
   const current = currentDef ? puzzleDot(s.specialization) + " " + esc(currentDef.name) : esc(s.specialization || "none");
-  let html = '<p>Specialist rank ' + rank + ". Current: <b>" + current + "</b></p><div class=\"flex mt\">";
-  Object.keys(G.content.puzzle_types).forEach(ptype => {
-    if (!isPuzzleUnlocked(ptype)) return;
-    const def = G.content.puzzle_types[ptype];
-    html += actionButton("specialize", puzzleDot(ptype) + " " + esc(def.icon) + " " + esc(def.name), { type: ptype },
-      s.specialization === ptype ? "primary" : "small", false);
-  });
-  $("specialization-content").innerHTML = html + "</div>";
+  const choices = Object.keys(G.content.puzzle_types).filter(ptype =>
+    isPuzzleUnlocked(ptype) && puzzleMatchesFilter([ptype]));
+  let html = '<p>Specialist rank ' + rank + ". Current: <b>" + current + "</b></p>";
+  if (!choices.length) {
+    html += '<p class="dim">No unlocked puzzle matches this filter.</p>';
+  } else {
+    html += '<div class="flex mt">';
+    choices.forEach(ptype => {
+      const def = G.content.puzzle_types[ptype];
+      html += actionButton("specialize", puzzleDot(ptype) + " " + esc(def.icon) + " " + esc(def.name), { type: ptype },
+        s.specialization === ptype ? "primary" : "small", false);
+    });
+    html += "</div>";
+  }
+  $("specialization-content").innerHTML = html;
 }
 
 async function upgradeSkill(id) { await runAction("/api/skill/upgrade", { skill_id: id }); }
@@ -933,7 +957,8 @@ function renderShop() {
   renderPuzzleLegend("shop-puzzle-legend");
   const puzzleTypes = G.content && G.content.puzzle_types ? Object.keys(G.content.puzzle_types) : [];
   const items = G.content ? G.content.consumables : {};
-  $("shop-list").innerHTML = Object.keys(items).map(id => {
+  const itemIds = Object.keys(items).filter(id => puzzleMatchesFilter(items[id].puzzles));
+  $("shop-list").innerHTML = itemIds.length ? itemIds.map(id => {
     const item = items[id];
     const unlocked = !item.blueprint || (s.research || []).includes(item.blueprint);
     const owned = (s.consumables || {})[id] || 0;
@@ -948,12 +973,12 @@ function renderShop() {
       '<div class="small dim">Owned: ' + owned + " · Craft: " + item.craft.credits + " cr + " + item.craft.data + " data</div>" +
       '<div class="row mt">' + actionButton("buy", "Buy", { item: id }, "small primary", buyDisabled) +
       actionButton("craft", "Craft", { item: id }, "small", craftDisabled) + "</div></div>";
-  }).join("");
+  }).join("") : '<p class="dim center mt">No items match this filter.</p>';
 
   const crates = G.content ? G.content.crates : {};
   const pity = s.crate_pity || {};
   const weekly = G.crateInfo && G.crateInfo.weekly_cosmetic;
-  let html = "";
+  let html = G.puzzleFilter ? '<p class="small dim puzzle-crate-note">Crates have random rewards and are not filtered.</p>' : "";
   Object.keys(crates).forEach(id => {
     const crate = crates[id];
     html += '<div class="card" data-crate-id="' + esc(id) + '"><div class="row"><span class="title">' +
@@ -1177,6 +1202,12 @@ async function handleAction(el) {
   const action = el.dataset.action;
   const d = el.dataset;
   if (action === "toggle-menu") return toggleMobileMenu();
+  if (action === "filter-puzzle") {
+    const next = d.puzzle || "";
+    G.puzzleFilter = G.puzzleFilter === next ? "" : next;
+    return render();
+  }
+  if (action === "clear-puzzle-filter") { G.puzzleFilter = ""; return render(); }
   if (action === "jump-target") return jumpToTarget(d.type);
   if (action === "scroll-targets") return $("available-targets").scrollIntoView({ behavior: "smooth", block: "start" });
   if (action === "go-targets") return switchTab("targets");
