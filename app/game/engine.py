@@ -547,9 +547,10 @@ def budget_ratio(active: dict) -> float:
     return 0.0
 
 
-def reward_puzzle(state: dict, puzzle_type: str, target_level: int, rng: random.Random) -> dict:
+def reward_puzzle(state: dict, puzzle_type: str, target_level: int, rng: random.Random,
+                  active_override: dict | None = None) -> dict:
     level = state.get("level", 1)
-    active = state.get("active") or {}
+    active = active_override if active_override is not None else (state.get("active") or {})
     mult = float(active.get("reward_mult", 1.0))
     if active.get("mainframe"):
         mult *= content.MAINFRAME_REWARD_MULT
@@ -621,6 +622,8 @@ def tick_active(state: dict):
     puzzle = get_puzzle(active["type"])
     if hasattr(puzzle, "check_timeout"):
         puzzle.check_timeout(active)
+    if active.get("status") == "active" and hasattr(puzzle, "check_win"):
+        puzzle.check_win(active)
 
 
 # --- crypto crates ---------------------------------------------------------------------
@@ -701,46 +704,104 @@ def open_crate(state: dict, crate_id: str, rng: random.Random) -> dict:
     return {"ok": True, "result": result}
 
 
-# --- credit gokast ------------------------------------------------------------------------
+# --- credit slots ------------------------------------------------------------------------
+
+def _slot_center_result(center) -> tuple[bool, str | None]:
+    """Validate a center row and return (three_of_a_kind, configured outcome)."""
+    if not isinstance(center, (list, tuple)) or len(center) != 3:
+        raise ValueError("A Slots payline needs three symbols")
+    if any(symbol not in content.SLOT_SYMBOLS for symbol in center):
+        raise ValueError("Unknown Slots symbol")
+    matched = center[0] == center[1] == center[2]
+    outcome = content.SLOT_SYMBOLS[center[0]].get("outcome") if matched else None
+    return matched, outcome
+
+
+def _build_slot_reels(outcome: str, rng: random.Random) -> list[list[str]]:
+    """Build three top/center/bottom reels whose center row determines the prize."""
+    patterns = content.SLOT_CENTER_PATTERNS.get(outcome)
+    symbols = content.SLOT_REEL_SYMBOLS
+    if not isinstance(patterns, list) or not patterns or len(symbols) < 3:
+        raise ValueError("Slots reels are not configured correctly")
+    center = list(rng.choice(patterns))
+    matched, payline_outcome = _slot_center_result(center)
+    if outcome == "nothing":
+        if matched:
+            raise ValueError("A losing Slots payline cannot contain three equal symbols")
+    elif not matched or payline_outcome != outcome:
+        raise ValueError("Slots payline and outcome do not agree")
+
+    # Top and bottom rows are decoration. Avoid accidental three-of-a-kind there
+    # so the highlighted center payline is the only possible winning row.
+    for _attempt in range(128):
+        reels = [[rng.choice(symbols), center[column], rng.choice(symbols)]
+                 for column in range(3)]
+        if any(len({reels[column][row] for column in range(3)}) == 1 for row in (0, 2)):
+            continue
+        return reels
+    raise ValueError("Could not build non-winning outer Slots rows")
+
 
 def play_gokast(state: dict, bet_id: str, rng: random.Random) -> dict:
     bet = next((item for item in content.GOKAST_BETS if item["id"] == bet_id), None)
     if not bet:
-        return {"ok": False, "error": "Unknown gokast bet."}
+        return {"ok": False, "error": "Unknown Slots bet."}
     odds = bet.get("odds", {})
     if (not odds or any(not isinstance(weight, (int, float)) or weight < 0 for weight in odds.values())
             or sum(odds.values()) <= 0):
-        return {"ok": False, "error": "Gokast odds are not configured correctly."}
+        return {"ok": False, "error": "Slots odds are not configured correctly."}
     for outcome in odds:
+        if outcome not in content.SLOT_CENTER_PATTERNS:
+            return {"ok": False, "error": "Slots paylines are not configured correctly."}
         if outcome.startswith("gear_"):
             rarity = outcome.split("_", 1)[1]
             if not any(item["rarity"] == rarity for item in content.GEAR.values()):
-                return {"ok": False, "error": "Gokast gear is not configured correctly."}
-    price = int(bet["price"])
-    if price <= 0:
-        return {"ok": False, "error": "Gokast stake is not configured correctly."}
+                return {"ok": False, "error": "Slots gear is not configured correctly."}
+    try:
+        price = int(bet["price"])
+        consolation_credits = int(bet["consolation_credits"])
+        jackpot_credits = int(bet["jackpot_credits"])
+        jackpot_data = int(bet["jackpot_data"])
+        jackpot_crypto = int(bet["jackpot_crypto"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return {"ok": False, "error": "Slots stakes or prizes are not configured correctly."}
+    if price <= 0 or min(consolation_credits, jackpot_credits, jackpot_data, jackpot_crypto) < 0:
+        return {"ok": False, "error": "Slots stakes or prizes are not configured correctly."}
     if state.get("credits", 0) < price:
         return {"ok": False, "error": f"Requires {price} credits."}
+
+    # Generate and validate the complete result before charging the player.
+    try:
+        outcome = _weighted_outcome(odds, rng)
+        reels = _build_slot_reels(outcome, rng)
+        payline = [reel[1] for reel in reels]
+        matched, payline_outcome = _slot_center_result(payline)
+        if (outcome == "nothing" and matched) or (outcome != "nothing" and
+                (not matched or payline_outcome != outcome)):
+            raise ValueError("Slots result failed payline validation")
+    except (KeyError, IndexError, TypeError, ValueError):
+        return {"ok": False, "error": "Slots reels are not configured correctly."}
 
     state["credits"] -= price
     tracking = state.setdefault("gokast", {})
     tracking["plays"] = int(tracking.get("plays", 0)) + 1
     tracking["wagered"] = int(tracking.get("wagered", 0)) + price
-    outcome = _weighted_outcome(bet["odds"], rng)
     result = {"bet_id": bet_id, "name": bet["name"], "icon": bet["icon"],
-              "outcome": outcome, "kind": "nothing", "spent": price, "credit_return": 0}
+              "outcome": outcome, "kind": "nothing", "spent": price, "credit_return": 0,
+              "reels": reels, "payline": payline, "payline_index": 1,
+              "win": outcome != "nothing"}
 
     if outcome == "consolation":
-        amount = int(bet["consolation_credits"])
+        amount = consolation_credits
         state["credits"] += amount
         result.update(kind="credits", amount=amount, credit_return=amount)
     elif outcome == "break_even":
         state["credits"] += price
         result.update(kind="credits", amount=price, credit_return=price)
     elif outcome == "jackpot":
-        credits = int(bet["jackpot_credits"])
-        data = int(bet["jackpot_data"])
-        crypto = int(bet["jackpot_crypto"])
+        credits = jackpot_credits
+        data = jackpot_data
+        crypto = jackpot_crypto
         state["credits"] += credits
         state["data"] = state.get("data", 0) + data
         state["crypto"] = int(state.get("crypto", 0)) + crypto

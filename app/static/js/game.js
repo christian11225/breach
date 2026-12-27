@@ -17,11 +17,16 @@ const G = {
   ccSelection: [],
   packetMode: "move",
   gokastPlaying: false,
+  slotsReels: null,
+  slotsSpinning: [false, false, false],
+  slotSpinStrips: [],
+  slotsStatus: "Choose a stake to spin.",
+  slotsResult: null,
 };
 
 const TAB_NAMES = {
   targets: "🎯 Targets", puzzle: "🧩 Puzzle", skills: "📈 Skills",
-  research: "🔬 Research", gear: "🎒 Gear", shop: "🛒 Shop",
+  research: "🔬 Research", gear: "🎒 Gear", shop: "🛒 Shop", slots: "🎰 Slots",
   operations: "📡 Ops", help: "❓ Help",
 };
 
@@ -32,6 +37,21 @@ const PUZZLE_COLORS = {
   circuit_route: "#ffcc55",
   logic_lock: "#b18cff",
   packet_path: "#ff8a50",
+};
+
+const SLOT_FALLBACK_SYMBOLS = {
+  cherry: { icon: "🍒", name: "Cherry", outcome: "consolation" },
+  lemon: { icon: "🍋", name: "Lemon", outcome: null },
+  bell: { icon: "🔔", name: "Bell", outcome: null },
+  battery: { icon: "🔋", name: "Battery", outcome: "break_even" },
+  seven: { icon: "7️⃣", name: "Lucky Seven", outcome: "jackpot" },
+  gear_rare: { icon: "🔧", name: "Rare Gear", outcome: "gear_rare" },
+  gear_epic: { icon: "🧬", name: "Epic Gear", outcome: "gear_epic" },
+  gear_legendary: { icon: "👑", name: "Legendary Gear", outcome: "gear_legendary" },
+};
+const SLOT_OUTCOME_LABELS = {
+  consolation: "Small credit prize", break_even: "Stake back", jackpot: "Credit + data + crypto jackpot",
+  gear_rare: "Rare permanent gear", gear_epic: "Epic permanent gear", gear_legendary: "Legendary permanent gear",
 };
 
 // ---------- helpers -------------------------------------------------------------
@@ -93,16 +113,13 @@ function applyResult(data) {
   if (data.state) G.state = data.state;
   const failed = data.ok === false || !!data.error;
   const hasReward = !!(data.reward || data.daily || data.mastery_unlocked);
-  if (hasReward) {
-    showRewardModal(data);
-    if (data.gokast) toast("Gokast result: " + data.gokast.outcome + ".");
-  } else if (data.gokast) showGokastModal(data.gokast);
+  if (hasReward) showRewardModal(data);
   else if (data.result) showCrateModal(data.result);
   if (data.lost) {
     const lost = data.loss && data.loss.credits_lost ? " Lost " + data.loss.credits_lost + " credits." : "";
     toast("Puzzle failed." + lost, true);
   } else if (failed) toast(data.error || "Action failed.", true);
-  else if (!hasReward && !data.gokast && !data.result && data.message) toast(data.message);
+  else if (!hasReward && !data.result && data.message) toast(data.message);
   if (data.mainframe_stage) toast("Mainframe stage " + data.mainframe_stage + " started.");
   render();
   return !failed;
@@ -216,6 +233,7 @@ function render() {
   if (G.currentTab === "research") renderResearch();
   if (G.currentTab === "gear") renderGear();
   if (G.currentTab === "shop") renderShop();
+  if (G.currentTab === "slots") renderSlots();
   if (G.currentTab === "operations") renderOperations();
 }
 
@@ -323,16 +341,25 @@ function renderTargets() {
   }).join("");
 }
 
+function applyStartResponse(data) {
+  // Start requests can also settle a previous puzzle. Use the common result
+  // path so its reward, error and Mainframe notifications are not lost.
+  const accepted = data.ok !== false || !!(data.reward || data.daily || data.mainframe_stage || data.mainframe_complete);
+  if (accepted) {
+    G.ccSelection = [];
+    G.signalPlayedId = 0;
+    G.signalPlaying = false;
+  }
+  applyResult(data);
+  return accepted;
+}
+
 async function startPuzzle(type, targetLevel, modifierId) {
   try {
     const data = await api("/api/puzzle/start", "POST", {
       type, target_level: targetLevel, modifier_id: modifierId || "",
     });
-    if (data.ok === false) { toast(data.error || "Cannot start.", true); return; }
-    if (data.state) G.state = data.state;
-    G.ccSelection = [];
-    G.signalPlayedId = 0;
-    G.signalPlaying = false;
+    if (!applyStartResponse(data)) return;
     switchTab("puzzle");
     render();
   } catch (e) { toast(e.message, true); }
@@ -652,25 +679,57 @@ async function signalInput(value) {
 
 const CIRCUIT_SYMBOLS = ["·", "╵", "╶", "└", "╷", "│", "┌", "├", "╴", "┘", "─", "┴", "┐", "┤", "┬", "┼"];
 
+function circuitDirections(mask) {
+  const names = { 1: "N", 2: "E", 4: "S", 8: "W" };
+  return [1, 2, 4, 8].filter(bit => mask & bit).map(bit => names[bit]).join("") || "none";
+}
+
 function renderCircuitRoute(a) {
   if (a.status !== "active") return puzzleEndPanel(a);
+  const powered = new Set((a.powered || []).map(cell => cell.join(",")));
+  const links = a.links || [];
+  const fixedEndpoints = new Set((a.fixed_endpoints || [[0, 0], [a.size - 1, a.size - 1]]).map(cell => cell.join(",")));
   let html = puzzleHeader(a) + '<div class="mb">Moves left: <span class="green" style="font-size:1.1rem">' +
     a.turns_left + "</span> / " + a.turns_max + "</div>" +
-    '<div class="pg-goal">Connect <span class="green">SOURCE</span> (top-left) to <span class="amber">SINK</span> (bottom-right).<br>' +
-    '<span class="small dim">Click a tile to rotate it clockwise. Connections must match on both sides.</span></div>';
+    '<div class="pg-goal">Connect <span class="green">SOURCE</span> (top-left) to <span class="amber">SINK</span> (bottom-right) with one continuous route.<br>' +
+    '<span class="small dim">Click an ordinary tile to rotate it clockwise. <b>SOURCE and SINK are fixed endpoints</b>: never rotate them, and a neighbouring tile only needs to point toward the endpoint. Between two ordinary tiles, both must point at each other. Straight ─ and │ tiles rotate too. Alternate routes count; you do not need to connect every tile.</span></div>';
   const n = a.size;
   const cells = [];
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
       const isHint = a.hint && a.hint[0] === r && a.hint[1] === c;
-      let cls = "circuit-cell" + (isHint ? " hint" : "");
-      if (r === 0 && c === 0) cls += " source";
-      if (r === n - 1 && c === n - 1) cls += " sink";
-      cells.push('<button class="' + cls + '" data-action="rotate" data-r="' + r + '" data-c="' + c + '">' +
-        CIRCUIT_SYMBOLS[a.grid[r][c]] + "</button>");
+      const key = r + "," + c;
+      const isPowered = powered.has(key);
+      const isSource = r === 0 && c === 0;
+      const isSink = r === n - 1 && c === n - 1;
+      const isFixed = fixedEndpoints.has(key) || isSource || isSink;
+      const linkMask = (links[r] && links[r][c]) || 0;
+      let cls = "circuit-cell" + (isHint ? " hint" : "") + (isPowered ? " powered" : "") +
+        (linkMask ? " linked" : "") + (isFixed ? " fixed" : "");
+      if (isSource) cls += " source";
+      if (isSink) cls += " sink";
+      const title = isFixed ?
+        (isSource ? "SOURCE" : "SINK") + " · fixed endpoint; usable links: " + circuitDirections(linkMask) :
+        "Row " + (r + 1) + ", column " + (c + 1) + " · open: " + circuitDirections(a.grid[r][c]) +
+          " · usable reciprocal links: " + circuitDirections(linkMask);
+      const content = isFixed ?
+        '<span class="circuit-endpoint-mark">' + (isSource ? "●" : "■") + "</span>" +
+          '<span class="circuit-endpoint-label">' + (isSource ? "SOURCE" : "SINK") + "</span>" :
+        CIRCUIT_SYMBOLS[a.grid[r][c]];
+      cells.push('<button class="' + cls + '" data-action="rotate" data-r="' + r + '" data-c="' + c +
+        '" data-powered="' + isPowered + '" data-links="' + linkMask + '" data-fixed="' + isFixed +
+        '" aria-disabled="' + isFixed + '" aria-label="' + esc(title) + '" title="' + esc(title) + '">' +
+        content + "</button>");
     }
   }
+  const routeStatus = a.connected ? '<span class="green">✓ ROUTE CONNECTED — SINK reached</span>' :
+    '<span class="amber">Route not complete yet</span>';
   html += '<div class="circuit-grid" style="grid-template-columns:repeat(' + n + ',1fr)">' + cells.join("") + "</div>" +
+    '<div class="circuit-status small">' + routeStatus + " · " + powered.size + " powered cells · " +
+    (a.link_count || 0) + " usable links</div>" +
+    '<div class="circuit-legend small dim"><span class="circuit-legend-powered">■</span> powered from SOURCE ' +
+    '<span class="circuit-legend-linked">■</span> linked, not yet powered ' +
+    '<span class="circuit-legend-sink">■</span> fixed SINK</div>' +
     '<div class="flex mt" style="justify-content:center;gap:6px">' + hintButton(false) +
     consumableButton("undo", "↩️ Undo", false) + consumableButton("extra_turn", "🔁 +2 Moves", false) +
     consumableButton("overclock", "🧨 Overclock", false) + "</div>" +
@@ -678,7 +737,14 @@ function renderCircuitRoute(a) {
   return html;
 }
 
-async function rotateTile(r, c) { await runAction("/api/puzzle/rotate", { r, c }); }
+async function rotateTile(r, c) {
+  const a = G.state && G.state.active;
+  if (a && a.type === "circuit_route" && ((r === 0 && c === 0) || (r === a.size - 1 && c === a.size - 1))) {
+    toast("SOURCE and SINK are fixed endpoints. Rotate an ordinary tile instead.");
+    return;
+  }
+  await runAction("/api/puzzle/rotate", { r, c });
+}
 
 // ---------- Logic Lock -----------------------------------------------------------------
 
@@ -958,7 +1024,7 @@ function renderGear() {
       '<span class="rarity-tag">' + esc(g.rarity) + "</span></div>" +
       '<div class="desc">' + esc(g.desc) + "</div>" +
       actionButton("gear", isEquipped ? "Unequip" : "Equip", { uid: g.uid }, isEquipped ? "small" : "small primary") + "</div>";
-  }).join("") : '<p class="dim small">No permanent gear yet. Solve puzzles, open crypto crates or try the gokast.</p>';
+  }).join("") : '<p class="dim small">No permanent gear yet. Solve puzzles, open crypto crates or try Slots.</p>';
 
   let titles = actionButton("title", "No title", { title: "" }, "small", !s.active_title);
   (s.titles || []).forEach(title => {
@@ -981,7 +1047,7 @@ function oddsText(crate) {
   return Object.keys(crate.odds).map(key => key.replace("gear_", "") + " " + crate.odds[key] + "%").join(" · ");
 }
 
-function gokastOddsText(bet) {
+function slotOddsText(bet) {
   const labels = { nothing: "no prize", consolation: "small credits", break_even: "bet back",
     jackpot: "jackpot", gear_rare: "rare gear", gear_epic: "epic gear", gear_legendary: "legendary gear" };
   return Object.keys(bet.odds).map(key => (labels[key] || key) + " " + bet.odds[key] + "%").join(" · ");
@@ -1010,23 +1076,6 @@ function renderShop() {
       actionButton("craft", "Craft", { item: id }, "small", craftDisabled) + "</div></div>";
   }).join("") : '<p class="dim center mt">No items match this filter.</p>';
 
-  const bets = G.content ? (G.content.gokast_bets || []) : [];
-  const tracking = s.gokast || { plays: 0, jackpots: 0, wagered: 0 };
-  let gokastHtml = '<p class="small dim">Plays: ' + (tracking.plays || 0) + " · Jackpots: " +
-    (tracking.jackpots || 0) + " · Total wagered: " + fmt(tracking.wagered || 0) + " cr</p>";
-  if (G.puzzleFilter) gokastHtml += '<p class="small dim">Gokast has random rewards and is not filtered.</p>';
-  bets.forEach(bet => {
-    gokastHtml += '<div class="card" data-gokast-id="' + esc(bet.id) + '"><div class="row"><span class="title">' +
-      esc(bet.icon) + " " + esc(bet.name) + '</span><span class="tag amber">' + fmt(bet.price) + " cr</span></div>" +
-      '<div class="desc">' + esc(bet.desc) + "</div>" +
-      '<div class="small dim">Odds: ' + esc(gokastOddsText(bet)) + "</div>" +
-      '<div class="small amber">Jackpot: ' + fmt(bet.jackpot_credits) + " cr + " + fmt(bet.jackpot_data) +
-      " data + " + bet.jackpot_crypto + " crypto</div>" +
-      '<div class="row mt">' + actionButton("gokast", "Play " + fmt(bet.price) + " cr", { id: bet.id },
-        "small primary gokast-bet", s.resources.credits < bet.price || G.gokastPlaying) + "</div></div>";
-  });
-  $("gokast-list").innerHTML = gokastHtml;
-
   const crates = G.content ? G.content.crates : {};
   const pity = s.crate_pity || {};
   const weekly = G.crateInfo && G.crateInfo.weekly_cosmetic;
@@ -1049,15 +1098,152 @@ function renderShop() {
 async function buyItem(id) { await runAction("/api/shop/buy", { item_id: id }); }
 async function craftItem(id) { await runAction("/api/shop/craft", { item_id: id }); }
 async function openCrate(id) { await runAction("/api/crates/open", { crate_id: id }); }
-async function playGokast(id) {
-  if (G.gokastPlaying) return;
-  G.gokastPlaying = true;
-  if (G.currentTab === "shop") renderShop();
-  try { await runAction("/api/gokast/play", { bet_id: id }); }
-  finally {
-    G.gokastPlaying = false;
-    if (G.currentTab === "shop") renderShop();
+
+// ---------- slots ---------------------------------------------------------------------
+
+function slotSymbols() {
+  return (G.content && G.content.slot_symbols) || SLOT_FALLBACK_SYMBOLS;
+}
+function slotSymbolIds() {
+  const configured = G.content && G.content.slot_reel_symbols;
+  return Array.isArray(configured) && configured.length ? configured : Object.keys(slotSymbols());
+}
+function slotSymbol(id) {
+  return slotSymbols()[id] || { icon: "?", name: String(id), outcome: null };
+}
+function slotCellHtml(id) {
+  const symbol = slotSymbol(id);
+  return '<div class="slot-symbol" data-symbol="' + esc(id) + '" role="img" aria-label="' +
+    esc(symbol.name) + '" title="' + esc(symbol.name) + '">' + esc(symbol.icon) + "</div>";
+}
+function randomSlotReel() {
+  const ids = slotSymbolIds();
+  return Array.from({ length: 3 }, () => ids[Math.floor(Math.random() * ids.length)]);
+}
+function makeSlotSpinStrip() {
+  const ids = slotSymbolIds();
+  const half = Array.from({ length: 6 }, () => ids[Math.floor(Math.random() * ids.length)]);
+  return half.concat(half); // duplicated half makes the CSS translate loop seamless
+}
+function slotPaylineIcons(result, className) {
+  const payline = Array.isArray(result.payline) ? result.payline :
+    (Array.isArray(result.reels) ? result.reels.map(reel => reel[1]) : []);
+  return '<div class="' + esc(className || "slots-modal-payline") + '">' + payline.map(id =>
+    '<span class="slots-payline-symbol" data-symbol="' + esc(id) + '" title="' +
+    esc(slotSymbol(id).name) + '">' + esc(slotSymbol(id).icon) + "</span>").join("") + "</div>";
+}
+function updateSlotsStatus() {
+  const el = $("slots-status");
+  if (!el) return;
+  const result = G.slotsResult;
+  if (result && !G.gokastPlaying) {
+    el.className = "slots-status " + (result.win ? "win" : "lose");
+    el.innerHTML = slotPaylineIcons(result, "slots-status-icons") +
+      '<div class="' + (result.win ? "green" : "red") + '">' + (result.win ?
+        "Three of a kind on the center payline — you won!" :
+        "No three of a kind on the center payline. A pair does not pay.") + "</div>";
+  } else {
+    el.className = "slots-status";
+    el.textContent = G.slotsStatus;
   }
+}
+function renderSlotMachine() {
+  const target = $("slots-reels");
+  if (!target) return;
+  if (!Array.isArray(G.slotsReels) || G.slotsReels.length !== 3) {
+    G.slotsReels = [["cherry", "lemon", "bell"], ["lemon", "bell", "cherry"], ["bell", "cherry", "lemon"]];
+  }
+  target.innerHTML = G.slotsReels.map((reel, index) => {
+    const spinning = !!G.slotsSpinning[index];
+    const cells = spinning ? (G.slotSpinStrips[index] || reel) : reel;
+    return '<div class="slot-reel' + (spinning ? " spinning" : "") + '" data-slot-reel="' + index +
+      '" data-spinning="' + spinning + '"><div class="slot-reel-window"><div class="slot-reel-strip' +
+      (spinning ? " spinning" : "") + '">' + cells.map(slotCellHtml).join("") + "</div></div></div>";
+  }).join("");
+  updateSlotsStatus();
+}
+function renderSlots() {
+  const s = G.state;
+  renderSlotMachine();
+  const bets = G.content ? (G.content.gokast_bets || []) : [];
+  const tracking = s.gokast || { plays: 0, jackpots: 0, wagered: 0 };
+  let html = '<p class="small dim">Spins: ' + (tracking.plays || 0) + " · Jackpots: " +
+    (tracking.jackpots || 0) + " · Total wagered: " + fmt(tracking.wagered || 0) + " cr</p>";
+  if (G.puzzleFilter) html += '<p class="small dim">Slots have random rewards and are not affected by puzzle filters.</p>';
+  bets.forEach(bet => {
+    html += '<div class="card" data-slot-bet-id="' + esc(bet.id) + '"><div class="row"><span class="title">' +
+      esc(bet.icon) + " " + esc(bet.name) + '</span><span class="tag amber">' + fmt(bet.price) + " cr</span></div>" +
+      '<div class="desc">' + esc(bet.desc) + "</div>" +
+      '<div class="small dim">Odds: ' + esc(slotOddsText(bet)) + "</div>" +
+      '<div class="small amber">Jackpot: ' + fmt(bet.jackpot_credits) + " cr + " + fmt(bet.jackpot_data) +
+      " data + " + bet.jackpot_crypto + " crypto</div>" +
+      '<div class="row mt">' + actionButton("slots", "Spin · " + fmt(bet.price) + " cr", { id: bet.id },
+        "small primary slots-bet", s.resources.credits < bet.price || G.gokastPlaying) + "</div></div>";
+  });
+  $("slots-list").innerHTML = html;
+
+  const symbols = slotSymbols();
+  $("slots-paytable").innerHTML = Object.keys(symbols).filter(id => symbols[id].outcome).map(id => {
+    const symbol = symbols[id];
+    const icons = Array.from({ length: 3 }, () => '<span class="slots-paytable-symbol">' +
+      esc(symbol.icon) + "</span>").join("");
+    return '<div class="slots-paytable-row"><span class="slots-paytable-icons">' + icons + "</span>" +
+      '<span><b>' + esc(symbol.name) + "</b><br><span class=\"small dim\">" +
+      esc(SLOT_OUTCOME_LABELS[symbol.outcome] || symbol.outcome) + "</span></span></div>";
+  }).join("") + '<p class="small dim mt">🍋 Lemon and 🔔 Bell have no prize. Only the center row is evaluated.</p>';
+}
+
+async function playSlots(id) {
+  if (G.gokastPlaying) return;
+  const previousReels = Array.isArray(G.slotsReels) && G.slotsReels.length === 3 ?
+    G.slotsReels.map(reel => Array.isArray(reel) ? reel.slice() : reel) : null;
+  G.gokastPlaying = true;
+  G.slotsResult = null;
+  G.slotsReels = [randomSlotReel(), randomSlotReel(), randomSlotReel()];
+  G.slotsSpinning = [true, true, true];
+  G.slotSpinStrips = [makeSlotSpinStrip(), makeSlotSpinStrip(), makeSlotSpinStrip()];
+  G.slotsStatus = "Reels spinning…";
+  renderSlots();
+  const started = Date.now();
+  let completed = null;
+  try {
+    const data = await api("/api/gokast/play", "POST", { bet_id: id });
+    if (!data || data.ok === false || !data.gokast) {
+      throw new Error((data && data.error) || "Slots action failed.");
+    }
+    const result = data.gokast;
+    const valid = result && Array.isArray(result.reels) && result.reels.length === 3 &&
+      result.reels.every(reel => Array.isArray(reel) && reel.length === 3) &&
+      Array.isArray(result.payline) && result.payline.length === 3;
+    if (!valid) throw new Error("Slots returned an invalid reel result.");
+    if (data.state) G.state = data.state;
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const minimumSpin = reduced ? 100 : 900;
+    await sleep(Math.max(0, minimumSpin - (Date.now() - started)));
+    for (let index = 0; index < 3; index++) {
+      if (index > 0) await sleep(reduced ? 60 : 500);
+      G.slotsReels[index] = result.reels[index].slice();
+      G.slotsSpinning[index] = false;
+      G.slotsStatus = "Reel " + (index + 1) + " stopped.";
+      renderSlotMachine();
+    }
+    completed = result;
+    G.slotsResult = result;
+    G.slotsStatus = result.win ? "Center payline winner!" : "No win on the center payline.";
+  } catch (error) {
+    // A rejected request has no server result; never leave client-random reels
+    // presented as though they were the outcome.
+    G.slotsReels = previousReels ? previousReels.map(reel => Array.isArray(reel) ? reel.slice() : reel) : null;
+    G.slotsResult = null;
+    G.slotsStatus = error.message || "Slots action failed.";
+    toast(G.slotsStatus, true);
+  } finally {
+    G.gokastPlaying = false;
+    G.slotsSpinning = [false, false, false];
+    render();
+    if (G.currentTab !== "slots") renderSlotMachine();
+  }
+  if (completed) showSlotsModal(completed);
 }
 
 // ---------- operations ---------------------------------------------------------------------
@@ -1106,10 +1292,7 @@ function renderOperations() {
 async function startDaily() {
   try {
     const data = await api("/api/daily/start", "POST", {});
-    if (data.ok === false) { toast(data.error, true); return; }
-    if (data.state) G.state = data.state;
-    G.ccSelection = [];
-    G.signalPlayedId = 0;
+    if (!applyStartResponse(data)) return;
     switchTab("puzzle");
     render();
   } catch (e) { toast(e.message, true); }
@@ -1117,10 +1300,7 @@ async function startDaily() {
 async function startMainframe() {
   try {
     const data = await api("/api/mainframe/start", "POST", {});
-    if (data.ok === false) { toast(data.error, true); return; }
-    if (data.state) G.state = data.state;
-    G.ccSelection = [];
-    G.signalPlayedId = 0;
+    if (!applyStartResponse(data)) return;
     switchTab("puzzle");
     render();
   } catch (e) { toast(e.message, true); }
@@ -1210,20 +1390,23 @@ function showCrateModal(result) {
   showModal(html);
 }
 
-function showGokastModal(result) {
-  let html = "<h2>// " + esc(result.name || "GOKAST") + "</h2>" +
-    '<p class="center small dim">Stake: ' + fmt(result.spent) + " credits</p>";
+function showSlotsModal(result) {
+  let html = "<h2>// " + esc(String(result.name || "Slots").toUpperCase()) + "</h2>" +
+    '<p class="center small dim">Stake: ' + fmt(result.spent) + " credits · center payline only</p>" +
+    slotPaylineIcons(result, "slots-modal-payline");
   if (result.kind === "nothing") {
-    html += '<div class="big red">NO PRIZE</div><p class="center small">The gokast keeps this stake.</p>';
+    html += '<div class="big red">NO PRIZE</div><p class="center small">No three of a kind on the center payline. A pair does not pay; the stake is lost.</p>';
   } else if (result.outcome === "break_even") {
-    html += '<div class="big amber">BET BACK</div><p class="center small">You recovered ' + fmt(result.amount) + " credits.</p>";
+    html += '<div class="big amber">BET BACK</div><p class="center small">Three matching symbols returned ' + fmt(result.amount) + " credits.</p>";
   } else if (result.kind === "jackpot") {
-    html += '<div class="big amber">🎰 JACKPOT!</div><p class="center">+' + fmt(result.amount) + " credits</p>" +
+    html += '<div class="big amber">🎰 JACKPOT!</div><p class="center">Three Lucky Sevens!</p>' +
+      '<p class="center">+' + fmt(result.amount) + " credits</p>" +
       '<p class="center small">+' + fmt(result.data) + " data · +" + result.crypto + " crypto</p>";
   } else if (result.kind === "credits") {
-    html += '<div class="big green">+' + fmt(result.amount) + " credits</div>";
+    html += '<div class="big green">+' + fmt(result.amount) + " credits</div>" +
+      '<p class="center small">Three matching symbols on the center payline.</p>';
   } else if (result.kind === "gear") {
-    html += gearRevealHtml(result.gear);
+    html += '<p class="center green">Three matching symbols won permanent gear!</p>' + gearRevealHtml(result.gear);
   }
   const net = (result.credit_return || 0) - result.spent;
   html += '<p class="center small dim">Credit balance change: ' + (net >= 0 ? "+" : "") + fmt(net) + " cr</p>" +
@@ -1330,7 +1513,7 @@ async function handleAction(el) {
   if (action === "buy") return buyItem(d.item);
   if (action === "craft") return craftItem(d.item);
   if (action === "crate") return openCrate(d.id);
-  if (action === "gokast") return playGokast(d.id);
+  if (action === "slots" || action === "gokast") return playSlots(d.id);
   if (action === "title") return runAction("/api/title", { title: d.title || "" });
   if (action === "daily-start") return startDaily();
   if (action === "mainframe-start") return startMainframe();
@@ -1368,15 +1551,18 @@ async function boot() {
   });
 
   await refreshContent();
-  await refreshState();
+  const initial = await refreshState();
   await refreshTargets();
   render();
   if (G.state.active) switchTab("puzzle");
+  // A reconnect can settle a puzzle that became valid while the page was away.
+  // Show that initial reward/loss just like a result received during play.
+  if (initial.reward || initial.lost || initial.daily || initial.mastery_unlocked || initial.mainframe_stage) applyResult(initial);
   setInterval(() => {
     const previousSignature = puzzlePollSignature(G.state.active);
     refreshState().then(data => {
       const changed = previousSignature !== puzzlePollSignature(G.state.active);
-      if (data.lost || data.reward || data.mastery_unlocked) { applyResult(data); return; }
+      if (data.lost || data.reward || data.daily || data.mastery_unlocked || data.mainframe_stage) { applyResult(data); return; }
       renderResbar();
       renderPuzzleTabButton();
       if (changed && G.currentTab === "puzzle" && !G.signalPlaying) renderPuzzle();

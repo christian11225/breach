@@ -9,6 +9,7 @@ registration: the first admin is created from environment variables
 only be created via one-time invite links generated on the /admin page.
 """
 
+import copy
 import os
 import re
 import secrets
@@ -203,7 +204,8 @@ def _settle(state: dict, payload: dict, active_override: dict | None = None):
                 return
             payload["error"] = result.get("error", "Could not start the next Mainframe stage.")
             return
-        payload["reward"] = engine.reward_puzzle(state, active["type"], active["target_level"], random)
+        payload["reward"] = engine.reward_puzzle(state, active["type"], active["target_level"], random,
+                                                 active_override=active)
         if active.get("daily"):
             payload["daily"] = engine.record_daily(state, active)
         if mainframe:
@@ -221,6 +223,19 @@ def _settle(state: dict, payload: dict, active_override: dict | None = None):
                 record["attempts"] = record.get("attempts", 0) + 1
 
 
+def _pending_mainframe_stage(active: dict | None) -> bool:
+    """Whether a won, unrewarded Mainframe stage still needs to advance."""
+    if not active or active.get("status") != "won" or active.get("rewarded"):
+        return False
+    mainframe = active.get("mainframe")
+    if not isinstance(mainframe, dict):
+        return False
+    try:
+        return int(mainframe.get("stage", 1)) < len(mainframe.get("stages", []))
+    except (TypeError, ValueError):
+        return False
+
+
 def with_state(user: dict, fn):
     """Load state, run fn(state), settle results, save and return a fresh state view."""
     user_id = user["id"]
@@ -232,12 +247,27 @@ def with_state(user: dict, fn):
             state = st.migrate(state)
         engine.tick_active(state)
         previous_active = state.get("active")
+        # If a request replaces an unfinished Mainframe, roll back that request
+        # and advance the old stage instead of silently discarding its progress.
+        mainframe_snapshot = copy.deepcopy(state) if _pending_mainframe_stage(previous_active) else None
         payload = fn(state) or {}
-        if (previous_active and previous_active.get("status") == "lost"
+        if (previous_active and previous_active.get("status") in ("lost", "won")
                 and state.get("active") is not previous_active):
-            _settle(state, payload, previous_active)
+            if mainframe_snapshot is not None:
+                state = mainframe_snapshot
+                previous_active = state.get("active")
+                payload = {"ok": False, "error": "Finish the current Mainframe stage first."}
+                _settle(state, payload, previous_active)
+            else:
+                # Reward/loss calculations must use the replaced puzzle, not the
+                # newly started one (modifier, hints, bonus and Mainframe multiplier).
+                _settle(state, payload, previous_active)
         _settle(state, payload)
-        if payload.pop("_clear_active_after_settle", False):
+        clear_active = payload.pop("_clear_active_after_settle", False)
+        # An abandon that settles a Mainframe stage must not erase the newly
+        # advanced stage. Final-stage completes have no mainframe_stage payload
+        # and can still be cleared normally.
+        if clear_active and not payload.get("mainframe_stage"):
             state["active"] = None
         mastery = engine.check_mastery(state)
         if mastery:
@@ -670,6 +700,8 @@ def api_content(user: dict = Depends(full_user)):
                       for mid, mod in content.MODIFIERS.items()},
         "crates": content.CRATES,
         "gokast_bets": content.GOKAST_BETS,
+        "slot_symbols": content.SLOT_SYMBOLS,
+        "slot_reel_symbols": content.SLOT_REEL_SYMBOLS,
         "cosmetics": content.COSMETICS,
         "mastery_tiers": content.MASTERY_TIERS,
         "max_target_ahead": MAX_TARGET_AHEAD,

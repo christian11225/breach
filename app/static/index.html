@@ -41,6 +41,7 @@
     <button data-tab="research">🔬 Research</button>
     <button data-tab="gear">🎒 Gear</button>
     <button data-tab="shop">🛒 Shop</button>
+    <button data-tab="slots">🎰 Slots</button>
     <button data-tab="operations">📡 Ops</button>
     <button data-tab="help">❓ Help</button>
   </nav>
@@ -111,7 +112,7 @@
       <div id="consumables-list"></div>
     </div>
     <div class="panel">
-      <h2>// PERMANENT GEAR <span class="dim">— rare drops, crates and gokast prizes, never fixed-price</span></h2>
+      <h2>// PERMANENT GEAR <span class="dim">— rare drops, crates and Slots prizes, never fixed-price</span></h2>
       <div id="gear-list"></div>
     </div>
     <div class="panel">
@@ -128,15 +129,31 @@
       <p class="dim small mb">Buy supplies with credits or craft them cheaper with credits + data. Advanced items require a researched blueprint.</p>
       <div id="shop-list"></div>
     </div>
-    <div class="panel" style="border-color:var(--red)">
-      <h2 style="color:var(--red)">// 🎰 CREDIT GOKAST <span class="dim">— fixed stakes, rare jackpots</span></h2>
-      <p class="dim small mb">Spend fictional game credits on fixed bets. Odds are public, most plays lose credits, and permanent gear is only a rare random prize.</p>
-      <div id="gokast-list"></div>
-    </div>
     <div class="panel" style="border-color:var(--amber)">
       <h2 style="color:var(--amber)">// ₿ CRYPTO CRATES <span class="dim">— crypto only</span></h2>
       <p class="dim small mb">Transparent odds and a pity timer. Duplicate gear and cosmetics convert to data. Permanent gear is never sold directly.</p>
       <div id="crates-list"></div>
+    </div>
+  </section>
+
+  <section id="tab-slots" class="tab-page hidden">
+    <div class="panel slots-panel" style="border-color:var(--red)">
+      <h2 style="color:var(--red)">// 🎰 SLOTS <span class="dim">— three reels, one center payline</span></h2>
+      <p class="dim small mb">Choose a stake and spin. The three reels stop one at a time. <b>Only three identical symbols on the highlighted center payline win</b>; pairs and matches on the top or bottom row do not pay.</p>
+      <div class="slots-reels-wrap">
+        <div class="slots-payline-label">▼ CENTER PAYLINE ▼</div>
+        <div class="slots-reels-viewport">
+          <div id="slots-reels" class="slots-reels" aria-label="Three slot reels"></div>
+          <div class="slots-payline" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div id="slots-status" class="slots-status" aria-live="polite">Choose a stake to spin.</div>
+      <div id="slots-list"></div>
+    </div>
+    <div class="panel">
+      <h2>// PAYTABLE <span class="dim">— center row only</span></h2>
+      <div id="slots-paytable" class="slots-paytable"></div>
+      <p class="small dim mt">All prizes use fictional game credits. Odds are public, most spins lose credits, and permanent gear is deliberately rare. There is no real-money payment.</p>
     </div>
   </section>
 
@@ -164,38 +181,116 @@
       <h2>// HELP &amp; EXPLANATION</h2>
       <p class="dim small mb">Everything about Breach, in plain language. No computer knowledge required.</p>
 
-      <div class="help-section"><h3>// THE CORE IDEA</h3>
-        <p>Pick a target and solve its puzzle before your budget runs out. Target level sets difficulty; your own level, skills and gear set your budget. Higher targets pay more but can be intentionally impossible at low levels.</p></div>
-      <div class="help-section"><h3>// THE SIX PUZZLES</h3>
+      <div class="help-section help-screen" id="help-core"><h3>// THE CORE IDEA</h3>
+        <p>Breach is a <b>puzzle game</b>, not a game about repeatedly clicking the same attack. Every target opens one of six puzzles. Read its goal and budget, solve it, and use the rewards to unlock harder targets and more options.</p>
+        <ol>
+          <li><b>Pick a target.</b> The target level controls puzzle difficulty and rewards. Green is manageable, amber is a stretch, and red is likely impossible at your current level.</li>
+          <li><b>Check your budget.</b> Your own level, skills and equipped gear determine seconds, moves, lives, scans or attempts. A high target can therefore be intentionally impossible even when you understand the puzzle.</li>
+          <li><b>Solve before the budget runs out.</b> A win grants credits, data and XP, with a chance of crypto, consumables or rare permanent gear. A loss gives no puzzle reward; some modifiers can also cost credits.</li>
+          <li><b>Expand.</b> Spend credits on supplies and Slots, data on Research and crafting, and crypto on crates. Every level grants one skill point; levels continue indefinitely.</li>
+        </ol>
+        <div class="help-glossary mt">
+          <div class="help-term"><div class="help-term-name">Target level</div><div class="help-term-def">The difficulty and reward of the puzzle you chose. It is not the same as your player level.</div></div>
+          <div class="help-term"><div class="help-term-name">Budget</div><div class="help-term-def">The time, moves, lives, scans or test attempts available for this attempt. The puzzle screen shows the exact remaining amount.</div></div>
+          <div class="help-term"><div class="help-term-name">Consumable</div><div class="help-term-def">A single-use item such as Extra Time, a Hint Chip or an Undo Chip. Buy or craft them before or during a puzzle.</div></div>
+          <div class="help-term"><div class="help-term-name">Permanent gear</div><div class="help-term-def">A rare item that stays in your inventory. Equip it in Gear for a lasting bonus; duplicates convert to data.</div></div>
+        </div></div>
+      <div class="help-section help-screen" id="help-code-crack"><h3>// 🔐 CODE CRACK — DEDUCE THE CODE</h3>
+        <p><b>Goal:</b> discover the hidden code of 3–5 digits before the timer expires. The available symbols are shown above the input buttons (normally 0–5).</p>
         <ul>
-          <li><b>🔐 Code Crack:</b> deduce 3–5 digits from six symbols before the timer expires. Exact means right digit and place; partial means right digit but wrong place. Guesses are unlimited until time runs out, and numbered history keeps your scroll position.</li>
-          <li><b>🔌 Grid Breach:</b> shut every port before time expires; clicking flips neighbours.</li>
-          <li><b>📡 Signal Sequence:</b> watch and repeat a growing color sequence. Wrong input costs a life.</li>
-          <li><b>🧭 Circuit Route:</b> rotate tiles to connect source and sink within your move limit.</li>
-          <li><b>🧮 Logic Lock:</b> choose logic gates that reproduce the complete truth table.</li>
-          <li><b>🕸️ Packet Path:</b> scan nodes and route to the goal without hitting hidden honeypots.</li>
+          <li><b>Controls:</b> tap the symbol buttons to fill every position, then press <b>Guess</b>. <b>Clear</b> removes the current input. You can make unlimited guesses while time remains.</li>
+          <li><b>Exact</b> means the right digit in the right position. <b>Partial</b> means the digit occurs in the code but in a different position. For example, if the code is <code>1 2 3</code> and you guess <code>1 4 2</code>, the result is <b>1 exact · 1 partial</b>: the first 1 is exact and the 2 is in the wrong place.</li>
+          <li><b>Duplicates:</b> each occurrence is counted only once. Exact matches are removed before partial matches are counted, so repeated digits do not create extra clues.</li>
+          <li><b>History:</b> every accepted guess is numbered and keeps its exact/partial result. The history preserves your reading position when the game refreshes.</li>
+          <li><b>Hints and items:</b> a hint reveals one correct digit in its correct position. Extra Time adds seconds; Overclock increases the reward but reduces the remaining time. Using hints lowers credit and XP rewards as explained below.</li>
+        </ul></div>
+
+      <div class="help-section help-screen" id="help-grid-breach"><h3>// 🔌 GRID BREACH — SHUT EVERY PORT</h3>
+        <p><b>Goal:</b> make every cell green (shut) before the timer reaches zero. A red <b>●</b> is an open port; a green <b>○</b> is shut.</p>
+        <ul>
+          <li><b>Controls:</b> click or tap a cell. That cell and its orthogonal neighbours—up, down, left and right—flip at the same time. Diagonal cells do not change.</li>
+          <li><b>Winning:</b> the puzzle is won immediately when all cells are shut. There is no move limit, but the timer keeps running while you think.</li>
+          <li><b>Strategy:</b> a second click on the same cell undoes that click's effect. Work from a corner or edge and watch how each click changes the surrounding cells.</li>
+          <li><b>Hints and items:</b> a hint marks one correct next click. Extra Time adds 15 seconds; Overclock trades remaining time for a larger reward.</li>
+        </ul></div>
+
+      <div class="help-section help-screen" id="help-signal-sequence"><h3>// 📡 SIGNAL SEQUENCE — REPEAT THE PATTERN</h3>
+        <p><b>Goal:</b> watch the colored signals and repeat them in exactly the same order. The counter shows how many signals you have completed.</p>
+        <ul>
+          <li><b>Controls:</b> after playback finishes, tap the numbered color buttons in order. Each correct button advances the counter; completing the full sequence wins.</li>
+          <li><b>Mistakes:</b> a wrong color costs one life and does not erase the progress you already made. When no lives remain, the attempt fails.</li>
+          <li><b>Replays:</b> <b>Replay</b> spends one replay to watch the sequence again. A Replay Chip triggers a playback without using the normal replay counter.</li>
+          <li><b>Items:</b> Extra Life adds a life, Slow Motion increases the delay between signals, and a hint reveals the next expected color. Higher target levels use longer and faster sequences.</li>
+        </ul></div>
+
+      <div class="help-section help-screen" id="help-circuit-route"><h3>// 🧭 CIRCUIT ROUTE — CONNECT SOURCE TO SINK</h3>
+        <p><b>Goal:</b> build one continuous powered route from <b>SOURCE</b> in the top-left to <b>SINK</b> in the bottom-right before your moves run out.</p>
+        <ul>
+          <li><b>Ordinary tiles:</b> click a tile to rotate it 90° clockwise. <b>Straight tiles do rotate</b>: <code>─</code> connects left/right and becomes <code>│</code>, which connects up/down. Corners, T-pieces, crosspieces and one-ended tiles rotate as well.</li>
+          <li><b>Fixed endpoints:</b> <b>SOURCE and SINK never rotate</b> and clicking them costs no move. They are labeled endpoints, not ordinary line tiles. A neighbouring ordinary tile only needs to point <i>toward</i> the endpoint; the endpoint does not need to point back.</li>
+          <li><b>Ordinary connections:</b> between two non-endpoint tiles, both neighbouring tiles point at each other. Example: a tile pointing right connects only to a tile on its right that points left. If that right-hand tile is SINK, the fixed SINK accepts the connection automatically.</li>
+          <li><b>Colors:</b> green cells are powered from SOURCE; blue cells have a usable link but are not powered yet; grey cells are not on the powered route. SOURCE is green and SINK is yellow. The status line shows powered cells and usable links.</li>
+          <li><b>Routes and moves:</b> alternate routes count and you do not need to connect every tile. Each ordinary rotation costs one move. Undo restores the last ordinary rotation and refunds its move; hints never ask you to rotate an endpoint.</li>
+        </ul></div>
+
+      <div class="help-section help-screen" id="help-logic-lock"><h3>// 🧮 LOGIC LOCK — MATCH THE TRUTH TABLE</h3>
+        <p><b>Goal:</b> choose one logic gate per slot so the chain produces the required output for every row of the truth table.</p>
+        <ul>
+          <li><b>How the chain works:</b> start with the first input (0 or 1). Gate 1 combines that value with input 2, gate 2 combines the result with input 3, and so on. Select a gate in every slot and press <b>Test configuration</b>.</li>
+          <li><b>Attempts:</b> every valid test costs one attempt, even when some rows are wrong. Previous tests show how many rows matched. Matching every row wins; any chain that matches is accepted, not only one predetermined answer.</li>
+          <li><b>Gate meanings:</b> <b>AND</b> is 1 only when both inputs are 1; <b>OR</b> is 1 when at least one is 1; <b>XOR</b> is 1 when the inputs differ. <b>NAND</b>, <b>NOR</b> and <b>XNOR</b> are the opposites of AND, OR and XOR respectively.</li>
+          <li><b>Hints and items:</b> a hint reveals a gate for one slot. Extra Turns adds test attempts; Overclock increases the reward while reducing the remaining budget.</li>
+        </ul></div>
+
+      <div class="help-section help-screen" id="help-packet-path"><h3>// 🕸️ PACKET PATH — SCAN, THEN ROUTE</h3>
+        <p><b>Goal:</b> move the packet <b>P</b> from the top-left to the goal <b>★</b> in the bottom-right without hitting an unshielded honeypot.</p>
+        <ul>
+          <li><b>Moving:</b> choose <b>Move</b> mode and tap an orthogonally adjacent node (up, down, left or right). Each move costs one move. Reaching the goal wins, even on your last move.</li>
+          <li><b>Scanning:</b> choose <b>Scan</b> mode and tap a node to spend one scan. A scan reveals whether that node is safe (<b>✓</b>) or a honeypot (<b>🍯</b>), and gives its neighbours a number: the count of honeypots orthogonally adjacent to that neighbour.</li>
+          <li><b>Unknowns:</b> <b>?</b> means you have not scanned that node yet. A number is a clue, not a guarantee about the node itself; use several clues to plan a safe route.</li>
+          <li><b>Danger and items:</b> entering a honeypot ends the run unless a shield absorbs it. Deep Scan adds scans, Extra Turn adds moves, Decoy adds a shield, and a hint reveals the next step on a safe route.</li>
+        </ul></div>
+      <div class="help-section help-screen" id="help-currencies"><h3>// CURRENCIES — WHAT EACH ONE DOES</h3>
+        <ul>
+          <li><span class="green"><b>Credits</b></span> are the general spending currency. Use them in the Shop for consumables, pay the credit part of crafting, or choose a fixed stake on the separate Slots tab. Slots uses fictional game credits only.</li>
+          <li><span class="blue"><b>Data</b></span> represents knowledge. Spend it in Research to unlock puzzle types, modifiers and blueprints; use it for crafting, target-board rerolls, modifier scans and full skill respecs.</li>
+          <li><span class="amber"><b>Crypto</b></span> is the rare currency for loot crates. Crates can contain supplies, permanent gear or cosmetics; duplicate gear and cosmetics convert to data instead of being wasted.</li>
+          <li><b>XP and levels</b> are separate from all three currencies. XP fills the level bar; each level grants one skill point to spend in Skills. There is no maximum level.</li>
         </ul>
       </div>
-      <div class="help-section"><h3>// CURRENCIES</h3>
-        <ul>
-          <li><span class="green">Credits</span> buy consumables, pay for crafting and fund fixed-stake gokast bets.</li>
-          <li><span class="blue">Data</span> unlocks Research, blueprints, board rerolls, modifier scans and skill respecs.</li>
-          <li><span class="amber">Crypto</span> buys loot crates. Cosmetics and duplicate conversion provide additional value.</li>
-        </ul>
-      </div>
-      <div class="help-section"><h3>// CONSUMABLES &amp; GEAR</h3>
-        <p>Consumables are single-use. Hints reveal a correct action; other items add turns, time, lives, scans, replays, shields or undo a move. Overclock doubles rewards but cuts remaining budget by 25%.</p>
+      <div class="help-section help-screen" id="help-items"><h3>// CONSUMABLES &amp; GEAR</h3>
+        <p><b>Consumables are single-use.</b> They appear in the puzzle screen only when they apply to that puzzle. Hints reveal a correct action; other items add time, moves, lives, scans, replays or shields, slow a sequence, or undo a Circuit Route rotation. Check the colored puzzle dots on an item to see where it works.</p>
+        <p><b>Overclock</b> doubles the puzzle reward multiplier but cuts the remaining budget by 25%. It is a risk/reward choice, not a free upgrade.</p>
         <p><b>Hint reward penalty:</b> every hint used reduces the credits and XP earned on a win by 10% per hint, down to a minimum multiplier of 25%. Data, crypto and drops are not reduced. Intuition gives no free hints; each rank reduces this penalty by 2%. The rare Oracle Chip gives one hint per puzzle, but using it counts toward the penalty too.</p>
-        <p>Permanent gear is rare and comes only from puzzle drops, crypto crates or random gokast prizes. Equip it in Gear. Duplicates convert to data.</p></div>
-      <div class="help-section"><h3>// MODIFIERS</h3>
-        <p>Encrypted reduces budget, No Hints disables hints, Unstable randomizes budget, Honeypot costs credits on failure and Bonus Objective pays crypto when you finish with at least 25% budget left. Unknown modifiers can be scanned with data.</p></div>
-      <div class="help-section"><h3>// CRATES</h3>
-        <p>Crates cost only crypto and show their exact odds. A pity timer guarantees an epic or legendary result after enough opens. Common results are supplies; rarer results are permanent gear or cosmetics.</p></div>
-      <div class="help-section"><h3>// CREDIT GOKAST</h3>
-        <p>The gokast uses only fictional game credits and three fixed stakes. Every outcome and its probability are shown before you play. Most plays lose some or all of the stake; jackpots and permanent gear are deliberately rare. There is no pity timer and no real-money payment.</p></div>
-      <div class="help-section"><h3>// OPERATIONS &amp; MASTERY</h3>
-        <p>The Daily Challenge uses a fixed seed for players at the same level and awards a score plus bonus crypto and data. Mainframe unlocks at level 5 and consists of two puzzle stages with multiplied rewards; one attempt per day.</p>
-        <p>Solving 10, 50 and 100 puzzles of one type unlocks mastery rewards and titles. Select an unlocked title in Gear.</p></div>
+        <p><b>Permanent gear</b> is rare and comes only from puzzle drops, crypto crates or random Slots prizes. Equip it in Gear for a lasting bonus. Duplicates convert to data. Consumables and permanent gear are different: buying more consumables does not make them permanent.</p></div>
+      <div class="help-section help-screen" id="help-modifiers"><h3>// TARGET MODIFIERS</h3>
+        <p>Modifiers change one target's risk and reward. Read the target card before starting; unknown details can be revealed with a data scan.</p>
+        <ul>
+          <li><b>Encrypted:</b> reduces your budget but increases the reward multiplier.</li>
+          <li><b>No Hints:</b> disables every hint source for that attempt, including Hint Chips.</li>
+          <li><b>Unstable:</b> randomizes the available budget within its configured range.</li>
+          <li><b>Honeypot:</b> costs a percentage of your credits if you fail the puzzle.</li>
+          <li><b>Bonus Objective:</b> pays bonus crypto when you win with at least 25% of the original budget remaining.</li>
+        </ul></div>
+      <div class="help-section help-screen" id="help-crates"><h3>// CRYPTO CRATES</h3>
+        <p>Crates are bought with <b>crypto only</b> in the Shop. Every crate lists its exact odds and current pity count before you open it. Common results are consumables or currency; rarer results are permanent gear or cosmetics.</p>
+        <p>The pity timer guarantees an epic or legendary result after the listed number of opens, then resets. Duplicate permanent gear and cosmetics convert to data. Crates are random rewards, not a way to buy a specific item directly.</p></div>
+      <div class="help-section help-screen" id="help-slots"><h3>// 🎰 SLOTS — THREE REELS, ONE PAYLINE</h3>
+        <p>Slots has its own menu tab and uses only fictional game credits with three fixed stakes: Bronze, Silver and Gold. Choose a stake and press <b>Spin</b>. The server determines the final reels and prize; the animation reveals that result.</p>
+        <ul>
+          <li>Each of the three reels shows three symbols and the reels stop one after another. The highlighted <b>center payline</b> is the only row that is evaluated.</li>
+          <li><b>Three identical symbols on that center row win.</b> A pair does not pay, and three matching symbols on only the top or bottom row do not pay either.</li>
+          <li>Cherries pay a small credit prize, Batteries return the stake, Lucky Sevens pay the jackpot, and the rare gear symbols can award permanent gear. Lemon and Bell have no prize.</li>
+          <li>Every stake lists its odds and jackpot before you play. Most spins lose some or all of the stake; jackpots and permanent gear are deliberately rare. There is no pity timer and no real-money payment.</li>
+        </ul></div>
+      <div class="help-section help-screen" id="help-operations"><h3>// OPERATIONS, MASTERY &amp; PROGRESSION</h3>
+        <ul>
+          <li><b>Daily Challenge:</b> players at the same level receive the same fixed-seed puzzle each UTC day. Finish it for a score plus bonus data and crypto; the leaderboard compares scores. A completed daily cannot be farmed repeatedly.</li>
+          <li><b>Mainframe:</b> unlocks at player level 5. It is a two-stage boss operation with multiplied final rewards and one attempt per UTC day. Hint usage carries from the first stage into the second.</li>
+          <li><b>Mastery:</b> solving 10, 50 and 100 puzzles of one type unlocks mastery rewards and titles. Open Gear to select an unlocked title or cosmetic theme.</li>
+          <li><b>Skills and Research:</b> Skills improve specific budgets or utility; Specialist improves only your chosen puzzle type. Research spends data on new puzzle types, modifiers and item blueprints. A full skill respec refunds skill points for data.</li>
+          <li><b>Targets:</b> use Reroll board to replace the available random targets for data. Higher target levels are not automatically better: choose one your current budget can realistically solve.</li>
+        </ul></div>
     </div>
   </section>
 </div>

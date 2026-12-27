@@ -213,7 +213,7 @@ with TestClient(app) as c:
     state["consumables"] = {"undo": 1, "hint": 1}
     save(state)
     before = load()["active"]["grid"]
-    r = post("/api/puzzle/rotate", {"r": 0, "c": 0})
+    r = post("/api/puzzle/rotate", {"r": 0, "c": 1})
     check("circuit rotation works", r.json().get("ok") is True)
     r = post("/api/consumable/use", {"item_id": "undo"})
     check("circuit undo works", r.json().get("ok") is True and r.json()["state"]["active"]["grid"] == before)

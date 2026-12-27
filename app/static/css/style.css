@@ -127,7 +127,6 @@ button.btn.primary { background: var(--green-dim); color: #061206; font-weight: 
 button.btn.primary:hover:not(:disabled) { background: var(--green); }
 button.btn.danger { color: var(--red); border-color: var(--red); }
 button.btn.small { padding: 6px 10px; min-height: 34px; font-size: 0.75rem; }
-button.btn.gokast-bet { min-height: 44px; }
 button.btn.block { width: 100%; }
 
 /* ---------- forms ---------- */
@@ -479,6 +478,11 @@ table.admin th { color: var(--text-dim); text-transform: uppercase; font-size: 0
 .help-section h3 { color: var(--green); font-size: 0.95rem; letter-spacing: 1px; margin-bottom: 8px; }
 .help-section p { font-size: 0.85rem; line-height: 1.7; color: var(--text); margin-bottom: 6px; }
 .help-section ul { color: var(--text); font-size: 0.85rem; }
+.help-section ol { color: var(--text); font-size: 0.85rem; padding-left: 1.45rem; }
+.help-section li { line-height: 1.65; margin-bottom: 7px; padding-left: 2px; }
+.help-section li:last-child { margin-bottom: 0; }
+.help-section code { color: var(--amber); font-family: var(--mono); font-size: 0.9em; white-space: nowrap; }
+.help-section .mt { margin-top: 12px; }
 .help-glossary { display: grid; gap: 8px; grid-template-columns: 1fr; }
 @media (min-width: 700px) { .help-glossary { grid-template-columns: 1fr 1fr; } }
 .help-term {
@@ -491,6 +495,11 @@ table.admin th { color: var(--text-dim); text-transform: uppercase; font-size: 0
 /* help: per-screen sections */
 .help-screen { border-left: 3px solid var(--green-dim); padding-left: 12px; }
 .help-screen h3 { color: var(--blue); }
+@media (max-width: 480px) {
+  .help-screen { padding-left: 9px; }
+  .help-section p, .help-section ul, .help-section ol, .help-section li { font-size: 0.8rem; }
+  .help-section li { line-height: 1.6; }
+}
 
 /* port override: hint marker */
 .pg-cell.hint { box-shadow: 0 0 0 3px var(--amber), 0 0 16px rgba(255,204,85,0.5); position: relative; }
@@ -610,12 +619,23 @@ table.admin th { color: var(--text-dim); text-transform: uppercase; font-size: 0
 /* ---------- Circuit Route ---------- */
 .circuit-grid { display: grid; width: 100%; max-width: 520px; margin: 14px auto; gap: 8px; }
 .circuit-cell { aspect-ratio: 1; min-height: 68px; border: 1px solid var(--border); border-radius: 10px;
-  background: var(--bg-panel2); color: var(--green); font-size: 2.2rem; line-height: 1; cursor: pointer;
+  background: var(--bg-panel2); color: var(--text-dim); font-size: 2.2rem; line-height: 1; cursor: pointer;
   touch-action: manipulation; display: flex; align-items: center; justify-content: center; padding: 0; }
 .circuit-cell:active { transform: scale(0.92); }
-.circuit-cell.source { border-color: var(--green); box-shadow: inset 0 0 0 2px var(--green-dim); }
+.circuit-cell.fixed { cursor: default; flex-direction: column; gap: 3px; }
+.circuit-cell.fixed:active { transform: none; }
+.circuit-endpoint-mark { font-size: 1.35rem; line-height: 1; }
+.circuit-endpoint-label { font-size: 0.52rem; letter-spacing: 0.04rem; line-height: 1.1; }
+.circuit-cell.powered { border-color: var(--green); color: var(--green); background: rgba(51,255,102,0.08); }
+.circuit-cell.linked:not(.powered):not(.source):not(.sink) { border-color: var(--blue); color: var(--blue); }
+.circuit-cell.source { border-color: var(--green); color: var(--green); box-shadow: inset 0 0 0 2px var(--green-dim); }
 .circuit-cell.sink { border-color: var(--amber); color: var(--amber); box-shadow: inset 0 0 0 2px var(--amber); }
 .circuit-cell.hint { outline: 3px solid var(--amber); outline-offset: 2px; }
+.circuit-status { margin: 8px 0; text-align: center; }
+.circuit-legend { display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap; }
+.circuit-legend-powered { color: var(--green); }
+.circuit-legend-linked { color: var(--blue); margin-left: 8px; }
+.circuit-legend-sink { color: var(--amber); margin-left: 8px; }
 
 /* ---------- Logic Lock ---------- */
 .logic-slots { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 12px 0; }
@@ -633,6 +653,56 @@ table.admin th { color: var(--text-dim); text-transform: uppercase; font-size: 0
 .packet-cell.danger { border-color: var(--red); color: var(--red); background: rgba(255,85,85,0.12); }
 .packet-cell.safe { border-color: var(--green-dim); color: var(--green); }
 .packet-cell.hint { outline: 3px solid var(--amber); outline-offset: 2px; }
+
+/* ---------- Slots ---------- */
+.slots-reels-wrap { max-width: 570px; margin: 16px auto 10px; }
+.slots-payline-label { color: var(--amber); font-size: 0.7rem; letter-spacing: 1px; text-align: center; margin-bottom: 8px; }
+.slots-reels-viewport { --slot-cell: 76px; position: relative; padding: 0 18px; }
+.slots-reels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.slot-reel { min-width: 0; overflow: hidden; background: #050805; border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: inset 0 0 18px rgba(0,0,0,0.65); }
+.slot-reel.spinning { border-color: var(--blue); }
+.slot-reel-window { height: calc(var(--slot-cell) * 3); overflow: hidden; }
+.slot-reel-strip { display: flex; flex-direction: column; will-change: transform; }
+.slot-reel-strip.spinning { animation: slot-reel-spin 0.42s linear infinite; }
+.slot-symbol { height: var(--slot-cell); min-height: var(--slot-cell); display: flex; align-items: center; justify-content: center;
+  font-size: 2.35rem; line-height: 1; border-bottom: 1px solid rgba(106,138,106,0.16);
+  background: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(0,0,0,0.16)); user-select: none; }
+.slot-reel.spinning .slot-symbol { filter: blur(0.45px); }
+.slot-reel:not(.spinning) .slot-symbol:nth-child(2) { background: rgba(255,204,85,0.07); }
+.slots-payline { position: absolute; z-index: 3; left: 3px; right: 3px; top: 50%; height: var(--slot-cell);
+  transform: translateY(-50%); border-top: 2px solid var(--amber); border-bottom: 2px solid var(--amber);
+  box-shadow: 0 0 12px rgba(255,204,85,0.16); pointer-events: none; }
+.slots-payline::before, .slots-payline::after { position: absolute; top: 50%; transform: translateY(-50%); color: var(--amber); font-size: 0.85rem; }
+.slots-payline::before { content: "▶"; left: -16px; }
+.slots-payline::after { content: "◀"; right: -16px; }
+@keyframes slot-reel-spin { from { transform: translateY(0); } to { transform: translateY(-50%); } }
+.slots-status { min-height: 58px; margin: 12px 0; padding: 9px; border: 1px solid var(--border); border-radius: 7px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 0.8rem; }
+.slots-status.win { border-color: var(--green-dim); background: rgba(51,255,102,0.05); }
+.slots-status.lose { border-color: var(--red); background: rgba(255,85,85,0.04); }
+.slots-status-icons, .slots-modal-payline { display: flex; justify-content: center; gap: 8px; margin: 5px 0; }
+.slots-payline-symbol { width: 52px; height: 52px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--amber); border-radius: 7px; background: var(--bg-panel2); font-size: 1.75rem; }
+.slots-paytable { display: grid; gap: 8px; }
+.slots-paytable-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 14px;
+  padding: 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-panel2); }
+.slots-paytable-icons { white-space: nowrap; }
+.slots-paytable-symbol { display: inline-block; font-size: 1.45rem; margin-right: 3px; }
+button.btn.slots-bet { min-height: 44px; }
+@media (max-width: 480px) {
+  .slots-reels-viewport { --slot-cell: 68px; padding: 0 12px; }
+  .slots-reels { gap: 5px; }
+  .slot-symbol { font-size: 2rem; }
+  .slots-payline { left: 0; right: 0; }
+  .slots-payline::before { left: -11px; }
+  .slots-payline::after { right: -11px; }
+  .slots-paytable-row { grid-template-columns: 1fr; gap: 5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slot-reel-strip.spinning { animation: none; }
+  .slot-reel.spinning .slot-symbol { filter: none; }
+}
 
 /* ---------- Unlockable cosmetic themes ---------- */
 body.theme-amber { --green: #ffcc55; --green-dim: #aa7736; --text: #e6d3a8; }

@@ -4,7 +4,7 @@ Breach — game content.
 Puzzle difficulty scales with the TARGET level. The player's budget scales with
 their OWN level, skills and equipped gear. Consumables are single-use; permanent
 gear is rare and never sold as a fixed-price item. Data unlocks research options,
-crypto buys loot crates and cosmetics; credits also fund the random gokast.
+crypto buys loot crates and cosmetics; credits also fund the random Slots game.
 """
 
 # --- puzzle types -------------------------------------------------------------
@@ -28,7 +28,7 @@ PUZZLE_TYPES = {
     },
     "circuit_route": {
         "name": "Circuit Route", "icon": "🧭",
-        "desc": "Rotate circuit tiles to connect the source to the sink within your move limit.",
+        "desc": "Rotate ordinary tiles to connect fixed SOURCE and SINK endpoints before your moves run out.",
         "limit": "turns", "base_turns": 10, "turns_per_level": 1.0,
         "research": "unlock_circuit",
     },
@@ -161,7 +161,7 @@ for _item in CONSUMABLES.values():
                                "data": max(10, _item["price"] // 10)})
     _item.setdefault("drop_weight", 1.0)
 
-# --- permanent gear (rare drops, crates and gokast prizes only) ----------------
+# --- permanent gear (rare drops, crates and Slots prizes only) ------------------
 GEAR = {
     "gear_time": {"name": "Chrono Core", "icon": "⏳", "rarity": "rare",
                   "desc": "+8 seconds base time on Grid Breach. Permanent.",
@@ -247,21 +247,42 @@ CRATES = {
                              "gear_legendary": 15, "cosmetic": 5}},
 }
 
-# --- credit gokast (fixed stakes, server-side odds, intentional credit sink) ------
+# --- credit slots (fixed stakes, server-side reels, intentional credit sink) -----
 GOKAST_BETS = [
-    {"id": "bronze", "name": "Bronze Gokast", "icon": "🎰", "price": 100,
+    {"id": "bronze", "name": "Bronze Slots", "icon": "🎰", "price": 100,
      "desc": "A small stake with a rare credit jackpot and a 0.5% chance of rare gear.",
      "odds": {"nothing": 82, "consolation": 10, "break_even": 5, "jackpot": 2.5, "gear_rare": 0.5},
      "consolation_credits": 25, "jackpot_credits": 1000, "jackpot_data": 50, "jackpot_crypto": 1},
-    {"id": "silver", "name": "Silver Gokast", "icon": "🎰", "price": 500,
+    {"id": "silver", "name": "Silver Slots", "icon": "🎰", "price": 500,
      "desc": "A bigger stake with a 1.5% jackpot chance and a 0.5% chance of epic gear.",
      "odds": {"nothing": 80, "consolation": 15, "break_even": 3, "jackpot": 1.5, "gear_epic": 0.5},
      "consolation_credits": 100, "jackpot_credits": 5000, "jackpot_data": 150, "jackpot_crypto": 3},
-    {"id": "gold", "name": "Gold Gokast", "icon": "🎰", "price": 2500,
+    {"id": "gold", "name": "Gold Slots", "icon": "🎰", "price": 2500,
      "desc": "The highest stake: a huge but rare jackpot and a 0.5% chance of legendary gear.",
      "odds": {"nothing": 85, "consolation": 10, "break_even": 3, "jackpot": 1.5, "gear_legendary": 0.5},
      "consolation_credits": 500, "jackpot_credits": 25000, "jackpot_data": 500, "jackpot_crypto": 10},
 ]
+
+SLOT_SYMBOLS = {
+    "cherry": {"icon": "🍒", "name": "Cherry", "outcome": "consolation"},
+    "lemon": {"icon": "🍋", "name": "Lemon", "outcome": None},
+    "bell": {"icon": "🔔", "name": "Bell", "outcome": None},
+    "battery": {"icon": "🔋", "name": "Battery", "outcome": "break_even"},
+    "seven": {"icon": "7️⃣", "name": "Lucky Seven", "outcome": "jackpot"},
+    "gear_rare": {"icon": "🔧", "name": "Rare Gear", "outcome": "gear_rare"},
+    "gear_epic": {"icon": "🧬", "name": "Epic Gear", "outcome": "gear_epic"},
+    "gear_legendary": {"icon": "👑", "name": "Legendary Gear", "outcome": "gear_legendary"},
+}
+SLOT_REEL_SYMBOLS = list(SLOT_SYMBOLS)
+SLOT_CENTER_PATTERNS = {
+    "nothing": [["lemon", "cherry", "bell"], ["cherry", "cherry", "lemon"], ["bell", "lemon", "cherry"]],
+    "consolation": [["cherry", "cherry", "cherry"]],
+    "break_even": [["battery", "battery", "battery"]],
+    "jackpot": [["seven", "seven", "seven"]],
+    "gear_rare": [["gear_rare", "gear_rare", "gear_rare"]],
+    "gear_epic": [["gear_epic", "gear_epic", "gear_epic"]],
+    "gear_legendary": [["gear_legendary", "gear_legendary", "gear_legendary"]],
+}
 
 COSMETICS = [
     {"id": "title_ghost", "type": "title", "name": "Ghost in the Machine", "desc": "A rare operator title."},

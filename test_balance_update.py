@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for Code Crack timer, hint economy and the credit gokast."""
+"""Regression tests for Code Crack timers, hint economy, Slots and settlement."""
 import os
 import random
 import sys
@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app import database as db
 from app.game import content, engine, state as st
-from app.game.puzzles import code_crack
+from app.game.puzzles import code_crack, circuit_route
 
 passed = failed = 0
 
@@ -187,7 +187,7 @@ check("Mainframe stage two inherits stage one hints",
       and state["active"]["hints_used"] == 2
       and engine.hint_reward_multiplier(state, state["active"]) == 0.8)
 
-print("== Gokast configuration and engine ==")
+print("== Slots configuration and engine ==")
 for bet in content.GOKAST_BETS:
     credit_ev = (bet["odds"].get("consolation", 0) / 100 * bet["consolation_credits"]
                  + bet["odds"].get("break_even", 0) / 100 * bet["price"]
@@ -232,6 +232,59 @@ with patch.object(content, "GOKAST_BETS", [bad_bet]):
     result = engine.play_gokast(state, "bad", random.Random(46))
 check("empty gokast gear pool fails closed without charging", result["ok"] is False and state["credits"] == 1000)
 
+for outcome in content.SLOT_CENTER_PATTERNS:
+    bet = next(item for item in content.GOKAST_BETS if outcome in item["odds"])
+    state = st.default_state(); state["credits"] = 100000
+    with patch("app.game.engine._weighted_outcome", return_value=outcome):
+        response = engine.play_gokast(state, bet["id"], random.Random(47))
+    result = response.get("gokast") or {}
+    reels = result.get("reels") or []
+    shape = len(reels) == 3 and all(isinstance(reel, list) and len(reel) == 3 for reel in reels)
+    center = [reel[1] for reel in reels] if shape else []
+    matched = len(center) == 3 and center[0] == center[1] == center[2]
+    outer_rows_ok = shape and all(len({reels[column][row] for column in range(3)}) > 1 for row in (0, 2))
+    expected_kind = {"nothing": "nothing", "consolation": "credits", "break_even": "credits",
+                     "jackpot": "jackpot", "gear_rare": "gear", "gear_epic": "gear",
+                     "gear_legendary": "gear"}[outcome]
+    if outcome == "nothing":
+        payline_ok = not matched
+    else:
+        payline_ok = matched and content.SLOT_SYMBOLS[center[0]]["outcome"] == outcome
+    check(f"{outcome} reels and payout agree on the center payline",
+          response.get("ok") is True and shape and result.get("payline") == center
+          and payline_ok and outer_rows_ok and result.get("kind") == expected_kind
+          and result.get("win") == (outcome != "nothing"))
+
+pair_patterns = dict(content.SLOT_CENTER_PATTERNS)
+pair_patterns["nothing"] = [["cherry", "cherry", "lemon"]]
+state = st.default_state(); state["credits"] = 1000
+with patch.object(content, "SLOT_CENTER_PATTERNS", pair_patterns), \
+        patch("app.game.engine._weighted_outcome", return_value="nothing"):
+    response = engine.play_gokast(state, "bronze", random.Random(48))
+result = response.get("gokast") or {}
+check("a center-row pair is explicitly a losing Slots result",
+      response.get("ok") is True and result.get("payline") == ["cherry", "cherry", "lemon"]
+      and result.get("kind") == "nothing" and result.get("win") is False
+      and result.get("credit_return") == 0 and state["credits"] == 900)
+
+bad_patterns = dict(content.SLOT_CENTER_PATTERNS)
+bad_patterns["jackpot"] = [["seven", "seven", "lemon"]]
+state = st.default_state(); state["credits"] = 1000
+with patch.object(content, "SLOT_CENTER_PATTERNS", bad_patterns), \
+        patch("app.game.engine._weighted_outcome", return_value="jackpot"):
+    response = engine.play_gokast(state, "bronze", random.Random(49))
+check("mismatched reel configuration fails closed before charging",
+      response.get("ok") is False and state["credits"] == 1000 and state["gokast"]["plays"] == 0)
+
+bad_prize = dict(content.GOKAST_BETS[0])
+bad_prize["id"] = "bad_prize"
+bad_prize["jackpot_data"] = "not-a-number"
+state = st.default_state(); state["credits"] = 1000
+with patch.object(content, "GOKAST_BETS", [bad_prize]):
+    response = engine.play_gokast(state, "bad_prize", random.Random(49))
+check("invalid prize configuration fails closed before charging",
+      response.get("ok") is False and state["credits"] == 1000 and state["gokast"]["plays"] == 0)
+
 print("== API settlement, timeout abandon and frontend wiring ==")
 with TestClient(app) as client:
     db.create_user("admin1", "adminpass123", is_admin=True)
@@ -242,12 +295,115 @@ with TestClient(app) as client:
     state["research"] = list(content.RESEARCH)
     db.save_game_state(1, state)
     response = client.get("/api/content")
-    check("content API exposes three gokast bets", len(response.json().get("gokast_bets", [])) == 3)
+    content_data = response.json()
+    check("content API exposes three Slots bets and reel symbols",
+          len(content_data.get("gokast_bets", [])) == 3
+          and len(content_data.get("slot_reel_symbols", [])) == len(content.SLOT_SYMBOLS)
+          and content_data.get("slot_symbols", {}).get("seven", {}).get("outcome") == "jackpot")
     with patch("app.game.engine._weighted_outcome", return_value="jackpot"):
         response = client.post("/api/gokast/play", json={"bet_id": "bronze"})
-    check("gokast API returns result and updated public tracking",
-          response.json().get("ok") and response.json()["gokast"]["kind"] == "jackpot"
+    slot_result = response.json().get("gokast", {})
+    check("Slots API returns server reels, a matching payline and updated tracking",
+          response.json().get("ok") and slot_result.get("kind") == "jackpot"
+          and slot_result.get("payline") == [reel[1] for reel in slot_result.get("reels", [])]
+          and slot_result.get("payline") == ["seven", "seven", "seven"]
           and response.json()["state"]["gokast"]["jackpots"] == 1)
+
+    state = st.default_state()
+    state["active"] = {
+        "type": "circuit_route", "target_level": 1, "size": 2,
+        "grid": [[circuit_route.E, circuit_route.S | circuit_route.W], [0, circuit_route.N]],
+        "solution": [[0, 0], [0, 0]], "solution_path": [[0, 0], [0, 1], [1, 1]],
+        "turns_left": 5, "turns_max": 5, "history": [], "hint": None, "hints_left": 0,
+        "hints_used": 0, "status": "active", "started_at": int(time.time()),
+    }
+    db.save_game_state(1, state)
+    response = client.get("/api/state")
+    first = response.json()
+    credits_after_circuit_win = first["state"]["resources"]["credits"]
+    check("GET state settles an already connected Circuit Route with powered-route details",
+          first.get("reward") is not None and first["state"]["active"]["status"] == "won"
+          and first["state"]["active"]["rewarded"] is True
+          and first["state"]["active"]["connected"] is True
+          and first["state"]["active"]["powered"] == [[0, 0], [0, 1], [1, 1]]
+          and first["state"]["stats"]["breaches_won"] == 1)
+    response = client.get("/api/state")
+    second = response.json()
+    check("Circuit Route tick reward is granted exactly once",
+          second.get("reward") is None and second["state"]["resources"]["credits"] == credits_after_circuit_win
+          and second["state"]["stats"]["breaches_won"] == 1)
+
+    state = st.default_state()
+    state["research"] = list(content.RESEARCH)
+    state["active"] = {
+        "type": "circuit_route", "target_level": 1, "size": 2,
+        "grid": [[circuit_route.E, circuit_route.S | circuit_route.W], [0, circuit_route.N]],
+        "solution": [[0, 0], [0, 0]], "solution_path": [[0, 0], [0, 1], [1, 1]],
+        "turns_left": 5, "turns_max": 5, "history": [], "hint": None, "hints_left": 0,
+        "hints_used": 2, "reward_mult": 2.0, "modifier": "bonus", "bonus": True,
+        "status": "active", "started_at": int(time.time()),
+    }
+    db.save_game_state(1, state)
+    with patch("app.game.engine.reward_puzzle", wraps=engine.reward_puzzle) as reward_mock:
+        response = client.post("/api/puzzle/start", json={"type": "code_crack", "target_level": 1})
+    payload = response.json()
+    reward = payload.get("reward") or {}
+    repeated = client.get("/api/state").json()
+    check("start after a pending win rewards the replaced puzzle with its own context",
+          payload.get("ok") is True and reward.get("hints_used") == 2
+          and reward.get("hint_reward_mult") == 0.8 and reward.get("reward_mult") == 2.0
+          and reward.get("bonus_crypto") == 2 and payload["state"]["active"]["type"] == "code_crack"
+          and payload["state"]["active"]["hints_used"] == 0
+          and payload["state"]["stats"]["breaches_won"] == 1
+          and reward_mock.call_args.kwargs.get("active_override", {}).get("hints_used") == 2
+          and repeated.get("reward") is None and repeated["state"]["stats"]["breaches_won"] == 1)
+
+    state = st.default_state()
+    state["level"] = 5
+    state["research"] = list(content.RESEARCH)
+    state["mainframe_last"] = ""
+    state["active"] = {
+        "type": "circuit_route", "target_level": 5, "size": 2,
+        "grid": [[circuit_route.E, circuit_route.S | circuit_route.W], [0, circuit_route.N]],
+        "solution": [[0, 0], [0, 0]], "solution_path": [[0, 0], [0, 1], [1, 1]],
+        "turns_left": 5, "turns_max": 5, "history": [], "hint": None, "hints_left": 0,
+        "hints_used": 1, "reward_mult": 1.0, "status": "active", "started_at": int(time.time()),
+        "mainframe": {"tier": 5, "stage": 1, "stages": ["circuit_route", "logic_lock"],
+                      "date": engine._utc_date(), "hints_used": 1},
+    }
+    db.save_game_state(1, state)
+    response = client.post("/api/mainframe/start")
+    payload = response.json()
+    check("an unfinished Mainframe cannot be replaced without advancing its old stage",
+          payload.get("ok") is False and "Finish the current Mainframe" in payload.get("error", "")
+          and payload.get("mainframe_stage") == 2
+          and payload["state"]["active"]["type"] == "logic_lock"
+          and payload["state"]["active"]["mainframe"]["stage"] == 2
+          and payload["state"]["stats"]["breaches_won"] == 0
+          and db.load_game_state(1)["mainframe_last"] == "")
+
+    state = st.default_state()
+    state["level"] = 5
+    state["research"] = list(content.RESEARCH)
+    state["mainframe_last"] = engine._utc_date()
+    state["active"] = {
+        "type": "circuit_route", "target_level": 5, "size": 2,
+        "grid": [[circuit_route.E, circuit_route.S | circuit_route.W], [0, circuit_route.N]],
+        "solution": [[0, 0], [0, 0]], "solution_path": [[0, 0], [0, 1], [1, 1]],
+        "turns_left": 5, "turns_max": 5, "history": [], "hint": None, "hints_left": 0,
+        "hints_used": 1, "reward_mult": 1.0, "status": "active", "started_at": int(time.time()),
+        "mainframe": {"tier": 5, "stage": 1, "stages": ["circuit_route", "logic_lock"],
+                      "date": engine._utc_date(), "hints_used": 1},
+    }
+    db.save_game_state(1, state)
+    response = client.post("/api/puzzle/abandon")
+    payload = response.json()
+    check("abandon settling a Mainframe stage preserves the advanced active stage",
+          payload.get("mainframe_stage") == 2
+          and payload["state"]["active"]["type"] == "logic_lock"
+          and payload["state"]["active"]["mainframe"]["stage"] == 2
+          and db.load_game_state(1)["active"] is not None
+          and db.load_game_state(1)["mainframe_last"] == engine._utc_date())
 
     state = st.default_state(); state["credits"] = 1000
     engine.start_puzzle(state, "code_crack", 1, random.Random(50))
@@ -313,13 +469,38 @@ check("poll avoids unchanged full puzzle renders",
 check("Code Crack preserves history and page scroll",
       "data-cc-history" in js and "historyState.scrollTop" in js
       and "window.scrollTo(0, pageScroll)" in js and "cc-history-row" in js)
-check("loss notification is independent from modal display",
-      "if (data.lost)" in js and "refreshState().then(data => applyResult(data))" in js)
-check("gokast frontend has odds modal and double-click guard",
-      all(marker in js for marker in ("function showGokastModal", "function gokastOddsText",
-                                      "gokastPlaying", 'action === "gokast"')) and 'id="gokast-list"' in html)
-check("help explains timer hint penalty and gokast",
-      "3–5 digits" in html and "Hint reward penalty" in html and "CREDIT GOKAST" in html)
+check("loss and reconnect reward notifications are independent from modal display",
+      "if (data.lost)" in js and "refreshState().then(data => applyResult(data))" in js
+      and "const initial = await refreshState()" in js and "initial.reward" in js
+      and "initial.mainframe_stage" in js and "data.mainframe_stage" in js
+      and "function applyStartResponse" in js and "applyStartResponse(data)" in js)
+css = open("app/static/css/style.css", encoding="utf-8").read()
+check("Slots has a separate desktop and mobile menu tab",
+      'data-tab="slots"' in html and 'id="tab-slots"' in html and 'id="slots-list"' in html
+      and 'slots: "🎰 Slots"' in js and 'G.currentTab === "slots") renderSlots()' in js
+      and 'id="gokast-panel"' not in html)
+check("Slots frontend has three animated reels sequential stops and a double-click guard",
+      all(marker in js for marker in ("function renderSlotMachine", "async function playSlots",
+                                      "G.gokastPlaying", "G.slotsSpinning = [true, true, true]",
+                                      "for (let index = 0; index < 3; index++)",
+                                      "G.slotsReels[index] = result.reels[index].slice()",
+                                      "previousReels", "function showSlotsModal", "function slotOddsText"))
+      and "slot-reel-strip.spinning" in css and "@keyframes slot-reel-spin" in css
+      and "prefers-reduced-motion" in css)
+check("Slots UI explains that only three center symbols pay and pairs do not",
+      "CENTER PAYLINE" in html and "A pair does not pay" in js
+      and "Only three identical symbols" in html and "result.payline" in js)
+check("Circuit Route frontend exposes powered links and fixed endpoints",
+      all(marker in js for marker in ("function circuitDirections", "data-powered=", "data-links=",
+                                      "data-fixed=", "fixed_endpoints", "a.connected", "a.link_count",
+                                      "circuit-legend-powered", "SOURCE and SINK are fixed endpoints")))
+check("help explains every puzzle, hint penalties, Slots and fixed Circuit endpoints",
+      all(marker in html for marker in ("3–5 digits", "Hint reward penalty", 'id="help-slots"',
+                                        'id="help-code-crack"', 'id="help-grid-breach"',
+                                        'id="help-signal-sequence"', 'id="help-circuit-route"',
+                                        'id="help-logic-lock"', 'id="help-packet-path"',
+                                        "both neighbouring tiles point at each other",
+                                        "Straight tiles do rotate", "SOURCE and SINK never rotate")))
 
 print(f"\nPASSED: {passed} FAILED: {failed}")
 sys.exit(1 if failed else 0)

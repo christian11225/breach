@@ -1,9 +1,11 @@
 """
 Circuit Route — rotate tiles to connect the source to the sink.
 
-Tiles are bit masks: N=1, E=2, S=4 and W=8.  A connection can be used only
-when both adjoining tiles point at one another.  The private solved grid is
-used for hints, while winning is always determined from the current grid.
+Tiles are bit masks: N=1, E=2, S=4 and W=8.  Ordinary adjoining tiles must
+point at one another.  SOURCE and SINK are fixed endpoints: an ordinary tile
+only needs to point toward the endpoint, whose decorative mask is ignored.
+The private solved grid is used for hints, while winning is always determined
+from the current grid.
 """
 
 import random
@@ -59,41 +61,85 @@ def _valid_grid(grid, size) -> bool:
     return True
 
 
-def is_connected(grid, size=None) -> bool:
-    """Return whether reciprocal tile connections join source and sink.
+def _endpoints(size):
+    return {(0, 0), (size - 1, size - 1)}
 
-    This deliberately does not compare against a stored solution: decoys and
-    player-created alternate routes count just like the generated route.
+
+def _connection_data(grid, size) -> dict:
+    """Return usable links and the cells actually powered from SOURCE.
+
+    SOURCE and SINK are fixed endpoints.  On an edge touching an endpoint,
+    only the ordinary tile has to point toward that endpoint; the endpoint's
+    own decorative mask is deliberately ignored.  Between two ordinary tiles
+    both sides must still point at each other.
     """
-    if size is None:
-        try:
-            size = len(grid)
-        except (TypeError, AttributeError):
-            return False
     if not _valid_grid(grid, size):
-        return False
+        return {"links": [], "powered": [], "connected": False, "link_count": 0}
+    links = [[0] * size for _ in range(size)]
+    endpoints = _endpoints(size)
+    for r in range(size):
+        for c in range(size):
+            for bit, dr, dc in _DIRECTIONS:
+                rr, cc = r + dr, c + dc
+                if not (0 <= rr < size and 0 <= cc < size):
+                    continue
+                here_fixed = (r, c) in endpoints
+                there_fixed = (rr, cc) in endpoints
+                if here_fixed and there_fixed:
+                    connected = True
+                elif here_fixed:
+                    connected = bool(grid[rr][cc] & _OPPOSITE[bit])
+                elif there_fixed:
+                    connected = bool(grid[r][c] & bit)
+                else:
+                    connected = bool(grid[r][c] & bit and grid[rr][cc] & _OPPOSITE[bit])
+                if connected:
+                    links[r][c] |= bit
+                    links[rr][cc] |= _OPPOSITE[bit]
+
     source = (0, 0)
     sink = (size - 1, size - 1)
     queue = deque([source])
     seen = {source}
     while queue:
         r, c = queue.popleft()
-        if (r, c) == sink:
-            return True
-        mask = grid[r][c]
         for bit, dr, dc in _DIRECTIONS:
-            if not mask & bit:
+            if not links[r][c] & bit:
                 continue
             rr, cc = r + dr, c + dc
-            if not (0 <= rr < size and 0 <= cc < size):
-                continue
-            # Both sides must agree to the connection.
-            if not grid[rr][cc] & _OPPOSITE[bit]:
-                continue
             if (rr, cc) not in seen:
                 seen.add((rr, cc))
                 queue.append((rr, cc))
-    return False
+    link_count = sum(mask.bit_count() for row in links for mask in row) // 2
+    return {"links": links, "powered": [list(cell) for cell in sorted(seen)],
+            "connected": sink in seen, "link_count": link_count}
+
+
+def is_connected(grid, size=None) -> bool:
+    """Return whether usable connections join SOURCE and SINK.
+
+    Ordinary links are reciprocal; fixed endpoints accept an ordinary neighbour
+    pointing toward them. This deliberately does not compare against a stored
+    solution: decoys and player-created alternate routes count as well.
+    """
+    if size is None:
+        try:
+            size = len(grid)
+        except (TypeError, AttributeError):
+            return False
+    return _connection_data(grid, size)["connected"]
+
+
+def check_win(active: dict):
+    """Mark any currently valid route as won, including alternate routes."""
+    if not isinstance(active, dict) or active.get("type") != "circuit_route":
+        return
+    if active.get("status") != "active":
+        return
+    size = active.get("size")
+    if _valid_grid(active.get("grid"), size) and is_connected(active["grid"], size):
+        active["status"] = "won"
+        active["hint"] = None
 
 
 def _random_path(size, rng):
@@ -158,20 +204,26 @@ def _generate(size, scramble, rng):
         path = _random_path(size, rng)
         solution = _build_solution(size, path, rng, decoys=True)
         grid = _copy_grid(solution)
+        ordinary = [(r, c) for r in range(size) for c in range(size)
+                    if (r, c) not in _endpoints(size)]
+        if not ordinary:
+            raise ValueError("Circuit Route needs ordinary tiles")
         for _ in range(max(1, scramble)):
-            r = rng.randrange(size)
-            c = rng.randrange(size)
+            r, c = ordinary[rng.randrange(len(ordinary))]
             grid[r][c] = rotate_mask(grid[r][c])
         if not is_connected(grid, size):
             return grid, solution, path
 
-    # With no decoy connections, rotating the source away from its only
-    # solved edge necessarily disconnects it.  Rotations preserve reachability
-    # of the stored solution, so this fallback remains solvable.
+    # With no decoy connections, rotating every ordinary path tile once breaks
+    # the unique route while preserving every tile's connector count.  Fixed
+    # endpoints are never scrambled, so a new board never asks for an endpoint
+    # rotation and the fallback remains solvable through the stored solution.
     path = _random_path(size, rng)
     solution = _build_solution(size, path, rng, decoys=False)
     grid = _copy_grid(solution)
-    grid[0][0] = rotate_mask(grid[0][0])
+    for r, c in path:
+        if (r, c) not in _endpoints(size):
+            grid[r][c] = rotate_mask(grid[r][c])
     return grid, solution, path
 
 
@@ -229,11 +281,18 @@ def view(state: dict) -> dict | None:
     if not isinstance(a, dict) or a.get("type") != "circuit_route":
         return None
     grid = a.get("grid", [])
+    size = a.get("size")
+    connections = _connection_data(grid, size)
     return {
         "type": "circuit_route",
         "target_level": a.get("target_level"),
-        "size": a.get("size"),
+        "size": size,
         "grid": _copy_grid(grid) if isinstance(grid, (list, tuple)) else [],
+        "fixed_endpoints": [[0, 0], [size - 1, size - 1]] if _is_int(size) and size >= 1 else [],
+        "links": connections["links"],
+        "powered": connections["powered"],
+        "connected": connections["connected"],
+        "link_count": connections["link_count"],
         "turns_left": a.get("turns_left", 0),
         "turns_max": a.get("turns_max", 0),
         "hints_left": a.get("hints_left", 0),
@@ -259,7 +318,10 @@ def _result(state, active):
 
 
 def rotate(state: dict, r: int, c: int, rng: random.Random) -> dict:
-    """Rotate one tile clockwise, spending one turn."""
+    """Rotate one ordinary tile clockwise, spending one turn.
+
+    SOURCE and SINK are fixed and reject rotation without spending a turn.
+    """
     a, error = _action_active(state)
     if error:
         return error
@@ -271,6 +333,9 @@ def rotate(state: dict, r: int, c: int, rng: random.Random) -> dict:
     grid = a.get("grid")
     if not _valid_grid(grid, size):
         return {"ok": False, "error": "Invalid circuit grid."}
+    if (r, c) in _endpoints(size):
+        return {"ok": False, "error": "SOURCE and SINK are fixed endpoints; rotate an ordinary tile.",
+                "view": view(state)}
     turns = a.get("turns_left")
     if not _is_int(turns):
         return {"ok": False, "error": "Invalid turn budget."}
@@ -286,9 +351,8 @@ def rotate(state: dict, r: int, c: int, rng: random.Random) -> dict:
     a["hint"] = None
 
     # A winning rotation wins even when it consumes the final turn.
-    if is_connected(grid, size):
-        a["status"] = "won"
-    elif a["turns_left"] <= 0:
+    check_win(a)
+    if a["status"] == "active" and a["turns_left"] <= 0:
         a["status"] = "lost"
     return _result(state, a)
 
@@ -314,6 +378,8 @@ def apply_hint(active: dict) -> dict:
         r, c = cell
         if not (0 <= r < size and 0 <= c < size):
             return {"ok": False, "error": "Invalid solution path."}
+        if (r, c) in _endpoints(size):
+            continue  # fixed endpoints never need a rotation hint
         if grid[r][c] != solution[r][c]:
             hint = [r, c]
             active["hint"] = hint
@@ -374,6 +440,8 @@ def apply_consumable(active: dict, item) -> dict:
             or not _is_int(previous) or not 0 <= previous <= _ALL_BITS
             or not _valid_grid(grid, size)):
         return {"ok": False, "error": "Invalid rotation history."}
+    if (r, c) in _endpoints(size):
+        return {"ok": False, "error": "Fixed endpoints cannot be rotated or undone."}
     turns = active.get("turns_left")
     if not _is_int(turns):
         return {"ok": False, "error": "Invalid turn budget."}
@@ -382,4 +450,5 @@ def apply_consumable(active: dict, item) -> dict:
     grid[r][c] = previous
     active["turns_left"] = turns + 1
     active["hint"] = None
+    check_win(active)
     return {"ok": True, "message": "Undid the last rotation.", "undone": [r, c]}

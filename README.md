@@ -9,7 +9,7 @@ Every target is a real puzzle with a limited budget. Solve puzzles to earn curre
 - **Player level sets budget.** Your own level, skills and equipped gear determine turns, seconds, lives, scans and replays. High targets are intentionally near-impossible at low levels.
 - **Consumables are single-use.** They provide hints, extra budget, replays, shields, undo and risk/reward effects.
 - **Hints reduce rewards.** Each hint used lowers credit and XP rewards by 10% per hint, down to 25%. Intuition reduces this penalty instead of granting free hints; data and crypto are unaffected.
-- **Permanent gear is rare.** It comes only from puzzle drops, crypto crates or random gokast prizes, never fixed-price sales. Duplicates convert to data.
+- **Permanent gear is rare.** It comes only from puzzle drops, crypto crates or random Slots prizes, never fixed-price sales. Duplicates convert to data.
 - **Levels are infinite.** Every level grants a skill point; the XP curve grows gradually.
 
 ## Six puzzle types
@@ -19,17 +19,23 @@ Every target is a real puzzle with a limited budget. Solve puzzles to earn curre
 | 🔐 Code Crack | Deduction with exact/partial feedback | Seconds; 3–5 digits and six symbols |
 | 🔌 Grid Breach | Lights-Out logic under pressure | Seconds |
 | 📡 Signal Sequence | Simon-says memory | Lives and replays |
-| 🧭 Circuit Route | Spatial planning with rotating tiles | Moves |
+| 🧭 Circuit Route | Spatial planning with rotating ordinary tiles and fixed endpoints | Moves |
 | 🧮 Logic Lock | Boolean reasoning with logic gates | Test attempts |
 | 🕸️ Packet Path | Risk assessment and safe routing | Moves and scans |
 
 The last four are unlocked through the Research Lab. Every puzzle supports hints and has been tested for solvability, input validation, win/loss handling and private-solution protection.
 
+In Circuit Route, SOURCE and SINK are fixed endpoints: they never rotate and accept a neighbouring ordinary tile that points toward them. Between two ordinary tiles, both must point at each other. Ordinary straight tiles (`─` and `│`) still rotate clockwise, and alternate powered routes count.
+
 ## Currencies
 
-- **Credits:** buy consumables, pay the credit part of crafting and play fixed-stake gokast bets with transparent odds and rare jackpots.
+- **Credits:** buy consumables, pay the credit part of crafting and play fixed-stake Slots with transparent odds and rare jackpots.
 - **Data:** research puzzle types, modifiers and blueprints; craft items; reroll targets; scan modifiers; respec skills.
 - **Crypto:** buy loot crates. Crates have transparent odds, pity timers, weekly cosmetics and duplicate-to-data conversion.
+
+## Slots
+
+Slots has its own desktop and mobile-menu tab. Each spin shows three reels with three symbols and stops the reels one after another. The server generates and validates the final reels before charging the stake; only three identical symbols on the highlighted center payline pay. Pairs and matches on the outer rows do not pay. Stakes, odds and prizes are public, and reduced-motion preferences are respected.
 
 ## Progression and operations
 
@@ -63,9 +69,9 @@ Open http://localhost:8097. The first admin is created from the environment on f
 ```bash
 venv/bin/python test_breach.py                 # original end-to-end regression: 90 checks
 venv/bin/python test_expansion.py              # full expansion integration: 141 checks
-venv/bin/python test_balance_update.py         # timer/hint/gokast balance: 62 checks
+venv/bin/python test_balance_update.py         # timer/hint/Slots/settlement: 80 checks
 venv/bin/python test_puzzle_signal_logic.py    # Signal/Logic modules: 166 checks
-venv/bin/python test_puzzle_circuit_packet.py  # Circuit/Packet modules: 10 unittest cases
+venv/bin/python test_puzzle_circuit_packet.py  # Circuit/Packet modules: 13 unittest cases
 ```
 
 The frontend is vanilla JS/CSS with no build step. Python and JavaScript syntax checks are run before deployment.

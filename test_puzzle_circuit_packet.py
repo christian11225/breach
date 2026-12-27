@@ -14,7 +14,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from app.game import content
+from app.game import content, engine
 from app.game.puzzles import circuit_route, packet_path
 
 
@@ -64,6 +64,8 @@ class CircuitRouteTests(unittest.TestCase):
                 self.assertEqual(abs(first[0] - second[0]) + abs(first[1] - second[1]), 1)
             self.assertTrue(circuit_route.is_connected(active["solution"], size))
             self.assertFalse(circuit_route.is_connected(active["grid"], size))
+            self.assertEqual(active["grid"][0][0], active["solution"][0][0])
+            self.assertEqual(active["grid"][-1][-1], active["solution"][-1][-1])
             # Scrambling changes orientations, not the number of connectors.
             for r in range(size):
                 for c in range(size):
@@ -127,10 +129,10 @@ class CircuitRouteTests(unittest.TestCase):
         self.assertEqual(active["turns_left"], before["turns_left"])
         self.assertEqual(active["history"], [])
 
-        # An empty board cannot connect, so the final turn is a loss.
+        # An empty board cannot connect, so the final ordinary-tile turn is a loss.
         active["grid"] = [[0] * active["size"] for _ in range(active["size"])]
         active["turns_left"] = 1
-        result = circuit_route.rotate(state, 0, 0, random.Random(1))
+        result = circuit_route.rotate(state, 0, 1, random.Random(1))
         self.assertTrue(result["ok"])
         self.assertEqual(result["status"], "lost")
         self.assertEqual(active["status"], "lost")
@@ -161,6 +163,88 @@ class CircuitRouteTests(unittest.TestCase):
         result = circuit_route.rotate(state, 1, 0, random.Random(1))
         self.assertEqual(result["status"], "won")
         self.assertEqual(active["status"], "won")
+
+    def test_connection_view_distinguishes_one_way_and_powered_routes(self):
+        state, _ = fresh_circuit()
+        active = state["active"]
+        active["size"] = 2
+        active["grid"] = [[circuit_route.E, circuit_route.S | circuit_route.W],
+                          [0, circuit_route.N]]
+        view = circuit_route.view(state)
+        self.assertTrue(view["connected"])
+        self.assertEqual(view["link_count"], 2)
+        self.assertEqual(view["powered"], [[0, 0], [0, 1], [1, 1]])
+        self.assertEqual(view["links"][0][0], circuit_route.E)
+        self.assertEqual(view["links"][0][1], circuit_route.S | circuit_route.W)
+        self.assertEqual(view["links"][1][1], circuit_route.N)
+
+        active["grid"] = [[circuit_route.E, 0], [0, circuit_route.N]]
+        view = circuit_route.view(state)
+        self.assertFalse(view["connected"])
+        self.assertEqual(view["link_count"], 0)
+        self.assertEqual(view["powered"], [[0, 0]])
+        self.assertEqual(view["links"], [[0, 0], [0, 0]])
+
+    def test_fixed_endpoints_accept_route_and_straight_tiles_still_rotate(self):
+        state, _ = fresh_circuit()
+        active = state["active"]
+        # The exact board from the player report.  The old rules required two
+        # SINK rotations; fixed endpoints accept the already visible route.
+        active["size"] = 4
+        active["grid"] = [[2, 10, 10, 12], [2, 5, 6, 9],
+                          [13, 6, 3, 13], [10, 3, 10, 4]]
+        active["solution"] = [[2, 10, 10, 12], [2, 5, 6, 9],
+                              [14, 6, 9, 7], [10, 3, 10, 8]]
+        active["solution_path"] = [[0, 0], [0, 1], [0, 2], [0, 3], [1, 3],
+                                   [1, 2], [2, 2], [2, 1], [3, 1], [3, 2], [3, 3]]
+        active["turns_left"] = 20
+        active["turns_max"] = 20
+        active["history"] = []
+        active["status"] = "active"
+        view = circuit_route.view(state)
+        self.assertTrue(view["connected"])
+        self.assertEqual(view["fixed_endpoints"], [[0, 0], [3, 3]])
+        self.assertIn([3, 3], view["powered"])
+
+        before = copy.deepcopy(active)
+        for r, c in ((0, 0), (3, 3)):
+            result = circuit_route.rotate(state, r, c, random.Random(1))
+            self.assertFalse(result["ok"])
+            self.assertEqual(active["grid"], before["grid"])
+            self.assertEqual(active["turns_left"], before["turns_left"])
+            self.assertEqual(active["history"], before["history"])
+        self.assertEqual(circuit_route.rotate_mask(circuit_route.E | circuit_route.W),
+                         circuit_route.N | circuit_route.S)
+
+        # Endpoint mask differences are ignored by hints as well as by winning.
+        active["grid"][0][0] = circuit_route.N
+        hint = circuit_route.apply_hint(active)
+        self.assertTrue(hint["ok"])
+        self.assertNotIn(tuple(hint["hint"]), {(0, 0), (3, 3)})
+        circuit_route.check_win(active)
+        self.assertEqual(active["status"], "won")
+
+    def test_win_is_checked_on_tick_and_after_undo(self):
+        state, _ = fresh_circuit()
+        active = state["active"]
+        active["size"] = 2
+        active["grid"] = [[circuit_route.E, circuit_route.S | circuit_route.W],
+                          [0, circuit_route.N]]
+        active["status"] = "active"
+        engine.tick_active(state)
+        self.assertEqual(active["status"], "won")
+
+        state, _ = fresh_circuit(budget={"turns": 5, "hints": 0})
+        active = state["active"]
+        active["size"] = 2
+        active["grid"] = [[0, circuit_route.S], [0, 0]]
+        active["history"] = [{"r": 0, "c": 1, "previous": circuit_route.S | circuit_route.W}]
+        active["status"] = "active"
+        result = circuit_route.apply_consumable(active, content.CONSUMABLES["undo"])
+        self.assertTrue(result["ok"])
+        self.assertEqual(active["grid"][0][1], circuit_route.S | circuit_route.W)
+        self.assertEqual(active["status"], "won")
+        self.assertEqual(active["turns_left"], 6)
 
 
 class PacketPathTests(unittest.TestCase):
