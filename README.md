@@ -1,6 +1,7 @@
 # Breach
 
-A mobile-first browser **puzzle hacker game** — the experimental sibling of [Dark Echo](https://github.com/christian11225/dark-echo).
+A mobile-first browser **puzzle hacker game** — the successor to the deprecated [Dark Echo](https://github.com/christian11225/dark-echo).
+**Play Breach at https://christianhoek.nl** (also available at https://game.christianhoek.nl).
 Every target is a real puzzle with a limited budget. Solve puzzles to earn currencies, experience and rare loot; unlock harder targets as your own level and capabilities grow.
 
 ## Core rules
