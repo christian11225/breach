@@ -273,17 +273,38 @@ function targetCard(t) {
   return html + "</div>";
 }
 
+function jumpToTarget(type) {
+  const heading = $("target-group-" + type);
+  if (!heading) { toast("No targets found for this puzzle.", true); return; }
+  heading.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 function renderTargets() {
   if (!G.state) return;
   const container = $("targets-list");
-  if (!G.targets.length) { container.innerHTML = '<p class="dim">Loading targets…</p>'; return; }
+  const nav = $("target-jump-nav");
+  if (!G.targets.length) {
+    container.innerHTML = '<p class="dim">Loading targets…</p>';
+    if (nav) { nav.classList.add("hidden"); nav.innerHTML = ""; }
+    return;
+  }
   const types = Object.keys(G.content ? G.content.puzzle_types : {});
   const groups = {};
   G.targets.forEach(t => { (groups[t.type] = groups[t.type] || []).push(t); });
-  container.innerHTML = types.map(type => {
-    const list = groups[type] || [];
-    if (!list.length) return "";
-    return '<h3 class="target-group">' + esc(list[0].icon) + " " + esc(list[0].name) + "</h3>" +
+  const available = types.filter(type => (groups[type] || []).length);
+  if (nav) {
+    nav.innerHTML = '<div class="small dim target-jump-label">Jump to a puzzle:</div>' +
+      '<div class="target-jump-buttons">' + available.map(type => {
+        const first = groups[type][0];
+        return actionButton("jump-target", esc(first.icon) + " " + esc(first.name),
+          { type: type }, "small target-jump-btn");
+      }).join("") + "</div>";
+    nav.classList.toggle("hidden", available.length < 2);
+  }
+  container.innerHTML = available.map(type => {
+    const list = groups[type];
+    return '<h3 class="target-group" id="target-group-' + esc(type) + '">' +
+      esc(list[0].icon) + " " + esc(list[0].name) + "</h3>" +
       list.map(targetCard).join("");
   }).join("");
 }
@@ -1076,7 +1097,8 @@ async function handleAction(el) {
   const action = el.dataset.action;
   const d = el.dataset;
   if (action === "toggle-menu") return toggleMobileMenu();
-  if (action === "scroll-targets") return $("targets-list").scrollIntoView({ behavior: "smooth" });
+  if (action === "jump-target") return jumpToTarget(d.type);
+  if (action === "scroll-targets") return $("available-targets").scrollIntoView({ behavior: "smooth", block: "start" });
   if (action === "go-targets") return switchTab("targets");
   if (action === "go-research") return switchTab("research");
   if (action === "close-modal") return hideModal();

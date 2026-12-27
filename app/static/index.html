@@ -46,6 +46,7 @@
   </nav>
 
   <section id="tab-targets" class="tab-page">
+    <nav id="target-jump-nav" class="target-jump-nav hidden" aria-label="Jump to a puzzle type"></nav>
     <div class="panel hidden" id="onboarding-panel" style="border-color:var(--green-dim)">
       <h2>// WELCOME, OPERATOR</h2>
       <div class="small">
@@ -56,7 +57,7 @@
         <button class="btn primary block mt" data-action="scroll-targets">→ Choose your first target</button>
       </div>
     </div>
-    <div class="panel">
+    <div class="panel" id="available-targets">
       <h2>// AVAILABLE TARGETS <span class="dim">— pick your puzzle</span></h2>
       <p class="dim small mb">Green is manageable, amber is a stretch and red is likely impossible. Modifiers add risk and reward. Scan unknown modifiers with data before committing.</p>
       <button class="btn small mb" data-action="reroll">🎲 Reroll board (<span id="reroll-cost">–</span> data)</button>

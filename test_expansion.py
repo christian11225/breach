@@ -488,6 +488,11 @@ with TestClient(app) as c:
     check("Skills icon on desktop and mobile", 'data-tab="skills">📈 Skills' in pages["app/static/index.html"] and 'skills: "📈 Skills"' in js)
     check("computer favicon on every page", all('rel="icon"' in html and "💻" in html for html in pages.values()))
     check("dynamite favicon removed", all("font-size='90'>🧨" not in html for html in pages.values()))
+    target_html = pages["app/static/index.html"]
+    check("target jump nav is above onboarding and targets", target_html.index('id="target-jump-nav"') < target_html.index('id="onboarding-panel"') < target_html.index('id="available-targets"'))
+    check("target jump buttons and anchors are wired", 'actionButton("jump-target"' in js and 'id="target-group-' in js and 'action === "jump-target"' in js and "function jumpToTarget" in js and "scrollIntoView" in js)
+    css = open("app/static/css/style.css").read()
+    check("target jump nav has mobile layout and sticky offsets", "grid-template-columns: repeat(2, minmax(0, 1fr))" in css and ".target-jump-buttons button.btn" in css and "min-height: 44px" in css and "scroll-margin-top: 160px" in css and "@media (min-width: 700px)" in css and '$("available-targets").scrollIntoView' in js)
 
 print(f"\nPASSED: {passed} FAILED: {failed}")
 sys.exit(1 if failed else 0)
