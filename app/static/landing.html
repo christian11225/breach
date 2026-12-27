@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Breach — a puzzle hacker game</title>
+<link rel="stylesheet" href="/static/css/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧨</text></svg>">
+<style>
+  .hero { text-align: center; padding: 6vh 0 4vh; }
+  .hero h1 { color: var(--green); font-size: 2.4rem; letter-spacing: 8px; }
+  .hero .tagline { color: var(--text-dim); margin-top: 10px; font-size: 0.9rem; }
+  .hero .cursor { animation: blink 1s step-end infinite; }
+  .game-cards { display: grid; gap: 12px; grid-template-columns: 1fr; margin: 20px 0; }
+  @media (min-width: 700px) { .game-cards { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="hero">
+    <h1>BREACH<span class="cursor">▌</span></h1>
+    <div class="tagline">// a puzzle hacker game · identify yourself, operator</div>
+  </div>
+
+  <div class="panel" style="border-color:var(--green-dim)">
+    <h2>// WHAT IS BREACH?</h2>
+    <p class="small">Breach is a <b>browser strategy/puzzle game</b> with a hacker theme.
+    No mindless clicking: every target is a <b>real puzzle</b> you solve before your turns or
+    time run out. Solve puzzles → earn credits, XP and loot → level up → take on harder targets.
+    Levels are infinite.</p>
+    <div class="game-cards">
+      <div class="card">
+        <div class="title">🔐 Code Crack</div>
+        <div class="desc">Deduce a secret code from exact/partial hints before your guesses run out.</div>
+      </div>
+      <div class="card">
+        <div class="title">🔌 Grid Breach</div>
+        <div class="desc">Shut down every port on a grid before the timer expires. Every click flips neighbours too.</div>
+      </div>
+    </div>
+    <p class="small dim">High-level targets are intentionally impossible at low levels: your budget of
+    turns/seconds grows with your own level, skills and rare permanent gear. Consumables give temporary
+    edges; permanent upgrades drop rarely and are never sold.</p>
+    <a href="/login" class="btn primary block mt" style="display:block;text-align:center">→ Login / accept an invite</a>
+    <p class="small dim center mt">Accounts are invite-only. Ask an admin for an invite link.</p>
+  </div>
+</div>
+</body>
+</html>

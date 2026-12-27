@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Breach</title>
+<link rel="stylesheet" href="/static/css/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧨</text></svg>">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="logo">BREACH<span class="cursor">▌</span></div>
+    <div class="who">
+      <span id="whoami"></span>
+      <a href="/admin" id="admin-link" class="hidden" style="font-size:0.75rem">[admin]</a>
+      <a href="#" id="logout-btn" style="font-size:0.75rem">[logout]</a>
+    </div>
+  </header>
+
+  <!-- mobile navigation (hamburger) — visible only on small screens -->
+  <div class="mobile-nav" id="mobile-nav">
+    <button class="hamburger" id="hamburger-btn" onclick="toggleMobileMenu()" aria-label="Open menu" aria-expanded="false">☰</button>
+    <span class="mobile-current" id="mobile-current">Targets</span>
+  </div>
+  <div class="mobile-menu hidden" id="mobile-menu"></div>
+  <div class="mobile-menu-backdrop hidden" id="mobile-menu-backdrop" onclick="toggleMobileMenu()"></div>
+
+  <!-- resource bar -->
+  <div class="resbar" id="resbar">
+    <div class="res"><div class="label">Credits</div><div class="value" id="res-credits">0</div><div class="sub">spend in the shop</div></div>
+    <div class="res"><div class="label">Data</div><div class="value" id="res-data">0</div><div class="sub">rare resource</div></div>
+    <div class="res"><div class="label">₿ Crypto</div><div class="value" id="res-crypto" style="color:var(--amber)">0</div><div class="sub">from hard targets</div></div>
+    <div class="res xp"><div class="label">Level <span id="res-level">1</span></div><div class="value" id="res-xp">0</div>
+      <div class="xpbar"><div id="xpbar-fill" style="width:0%"></div></div></div>
+    <div class="res"><div class="label">Skill Points</div><div class="value" id="res-sp">0</div><div class="sub" id="res-sp-sub">gain 1 per level</div></div>
+  </div>
+
+  <!-- tabs -->
+  <nav class="tabs" id="tabs">
+    <button data-tab="targets" class="active">🎯 Targets</button>
+    <button data-tab="puzzle" id="tabbtn-puzzle" class="hidden">🧩 Puzzle<span class="tab-badge hidden" id="puzzle-badge">●</span></button>
+    <button data-tab="skills">Skills</button>
+    <button data-tab="gear">🎒 Gear</button>
+    <button data-tab="shop">🛒 Shop</button>
+    <button data-tab="help">❓ Help</button>
+  </nav>
+
+  <!-- TARGETS -->
+  <section id="tab-targets" class="tab-page">
+    <div class="panel hidden" id="onboarding-panel" style="border-color:var(--green-dim)">
+      <h2>// WELCOME, OPERATOR</h2>
+      <div class="small">
+        <p>Breach is a <span class="green">puzzle game</span>. There is no mindless clicking:
+        every target is a puzzle you must actually solve.</p>
+        <p class="mt"><span class="green">1. PICK A TARGET</span> — each target is a puzzle at a
+        certain <span class="blue">level</span>. Higher level = harder puzzle = better rewards.</p>
+        <p class="mt"><span class="green">2. SOLVE IT</span> — you get a limited budget of
+        <span class="amber">turns</span> or <span class="amber">seconds</span>, based on
+        <i>your</i> level, skills and gear. A target far above your level is nearly impossible:
+        that is intentional. Level up and come back.</p>
+        <p class="mt"><span class="green">3. GET REWARDED</span> — credits, data, XP and sometimes
+        crypto, consumables or <span class="amber">rare permanent gear</span>.</p>
+        <button class="btn primary block mt" onclick="document.getElementById('targets-list').scrollIntoView({behavior:'smooth'})">→ Choose your first target</button>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>// AVAILABLE TARGETS <span class="dim">— pick your puzzle</span></h2>
+      <p class="dim small mb">Targets scale around your level. <span class="green">Green</span> is at or below your level,
+      <span class="amber">amber</span> is a stretch, <span class="red">red</span> is likely impossible right now.
+      Your budget (turns/seconds) is shown per puzzle type — it grows as you level up.</p>
+      <div id="targets-list"></div>
+    </div>
+    <div class="panel">
+      <h2>// EVENT LOG</h2>
+      <div class="event-log" id="event-log"></div>
+    </div>
+  </section>
+
+  <!-- ACTIVE PUZZLE -->
+  <section id="tab-puzzle" class="tab-page hidden">
+    <div class="panel" id="puzzle-panel">
+      <div id="puzzle-content"></div>
+    </div>
+  </section>
+
+  <!-- SKILLS -->
+  <section id="tab-skills" class="tab-page hidden">
+    <div class="panel">
+      <h2>// SKILLS <span class="dim">— <span id="skills-sp"></span> points available · +1 per level</span></h2>
+      <p class="dim small mb">Skills permanently increase your puzzle budget: more time, more turns, free hints.
+      This is how you make higher-level targets possible.</p>
+      <div id="skills-list"></div>
+    </div>
+  </section>
+
+  <!-- GEAR -->
+  <section id="tab-gear" class="tab-page hidden">
+    <div class="panel">
+      <h2>// CONSUMABLES <span class="dim">— single-use items</span></h2>
+      <p class="dim small mb">Consumables are used during a puzzle and then gone. Buy more in the shop or win them as drops.</p>
+      <div id="consumables-list"></div>
+    </div>
+    <div class="panel">
+      <h2>// PERMANENT GEAR <span class="dim">— rare drops, never sold</span></h2>
+      <p class="dim small mb">Permanent gear is only won by solving puzzles (rare drop). Equip it to make its bonus count.</p>
+      <div id="gear-list"></div>
+    </div>
+  </section>
+
+  <!-- SHOP -->
+  <section id="tab-shop" class="tab-page hidden">
+    <div class="panel">
+      <h2>// SHOP <span class="dim">— consumables only</span></h2>
+      <p class="dim small mb">The shop sells <b>only single-use consumables</b>. Permanent upgrades are
+      <b>never</b> sold — they drop rarely from solved puzzles, so everyone stays on equal footing.</p>
+      <div id="shop-list"></div>
+    </div>
+  </section>
+
+  <!-- HELP -->
+  <section id="tab-help" class="tab-page hidden">
+    <div class="panel" style="border-color:var(--green-dim)">
+      <h2>// HELP &amp; EXPLANATION</h2>
+      <p class="dim small mb">Everything about Breach, in plain language. No computer knowledge required.</p>
+
+      <div class="help-section">
+        <h3>// THE CORE IDEA</h3>
+        <p>Breach is a puzzle game with progression. You pick a target, solve its puzzle before your
+        budget runs out, and earn rewards. There is no idle income and no automatic combat: <b>your
+        progress comes from solving puzzles</b>.</p>
+      </div>
+
+      <div class="help-section">
+        <h3>// LEVELS: WHY SOME TARGETS ARE IMPOSSIBLE</h3>
+        <p>Every target has a <span class="blue">level</span>. The target's level determines how hard
+        its puzzle is (bigger codes, larger grids). <b>Your own level</b> determines your budget:
+        how many guesses (turns) or seconds you get. A level-1 player simply does not get enough
+        turns or time to beat a level-10 target — that is by design. Solve easier targets, gain XP,
+        level up, buy skills, and hard targets become possible.</p>
+      </div>
+
+      <div class="help-section help-screen">
+        <h3>// 🔐 CODE CRACK (deduction)</h3>
+        <p>The target has a secret code of <b>digits</b> (for example 4&nbsp;1&nbsp;4). You have a
+        limited number of <b>turns</b> (guesses).</p>
+        <p>After each guess you get two numbers:</p>
+        <ul>
+          <li><span class="green">exact</span> — how many digits are <b>right digit, right position</b>.</li>
+          <li><span class="amber">partial</span> — how many digits are <b>right digit, wrong position</b>.</li>
+        </ul>
+        <p>Example: the code is 4&nbsp;1&nbsp;4 and you guess 4&nbsp;4&nbsp;1 → 1 exact (the first 4)
+        and 2 partial (the other 4 and the 1 are in the code but on wrong spots). Use this feedback
+        to deduce the code before your turns run out. Digits may repeat.</p>
+      </div>
+
+      <div class="help-section help-screen">
+        <h3>// 🔌 GRID BREACH (logic + speed)</h3>
+        <p>A grid of <b>ports</b>. Red = open, green = shut. Your goal: <b>shut every port</b>
+        before the timer runs out.</p>
+        <p>Clicking a port flips it <b>and its direct neighbours</b> (up, down, left, right) —
+        open becomes shut and shut becomes open. So every click has side effects: plan ahead.
+        Every grid is generated to be solvable. Stuck? Use a hint to reveal one correct click.</p>
+      </div>
+
+      <div class="help-section">
+        <h3>// 🎒 CONSUMABLES (single-use)</h3>
+        <p>Consumables give you a temporary edge during one puzzle and are then gone:</p>
+        <ul>
+          <li>💡 <b>Hint Chip</b> — reveals one correct digit (Code Crack) or one correct click (Grid Breach).</li>
+          <li>🔁 <b>Extra Turn</b> — +2 guesses on a Code Crack.</li>
+          <li>⏱️ <b>Time Extension</b> — +15 seconds on a Grid Breach.</li>
+        </ul>
+        <p>You start with <b>zero</b> consumables. Buy them in the shop or win them as puzzle drops.</p>
+      </div>
+
+      <div class="help-section">
+        <h3>// 🧠 PERMANENT GEAR (rare drops)</h3>
+        <p>Permanent gear is <b>never sold</b>. It drops rarely (a few percent chance) when you solve
+        a puzzle, with a higher chance on targets above your level. Equip it in the Gear tab to make
+        its bonus permanent — for example extra seconds on every Grid Breach. Rarity matters:
+        <span class="blue">rare</span>, <span style="color:#cc66ff">epic</span>,
+        <span class="amber">legendary</span>.</p>
+      </div>
+
+      <div class="help-section">
+        <h3>// 📈 SKILLS &amp; XP</h3>
+        <p>Solving puzzles grants <span class="blue">XP</span>. Every level-up gives
+        <span class="green">1 skill point</span>. Spend points in the Skills tab on:
+        <b>Focus</b> (+time), <b>Logic</b> (+turns) and <b>Intuition</b> (free hints, unlocks at level 3).
+        Levels go on forever; the XP needed per level slowly grows.</p>
+      </div>
+
+      <div class="help-section">
+        <h3>// 💰 CURRENCIES</h3>
+        <ul>
+          <li><span class="green">Credits</span> — spent in the shop on consumables.</li>
+          <li><span class="blue">Data</span> — a rarer reward from harder targets (saved for future upgrades).</li>
+          <li><span class="amber">Crypto</span> — only drops from harder targets; saved for future premium unlocks.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- reward / result modal -->
+<div class="modal-backdrop hidden" id="modal-backdrop">
+  <div class="modal" id="modal-content"></div>
+</div>
+
+<div class="toast hidden" id="toast"></div>
+
+<script src="/static/js/game.js"></script>
+</body>
+</html>
