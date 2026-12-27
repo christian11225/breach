@@ -17,8 +17,61 @@ from . import content
 
 # --- unlock helpers ---------------------------------------------------------------
 
+def research_rank(state: dict, item_id: str) -> int:
+    """Return a clamped rank while preserving the legacy one-time research list."""
+    item = content.RESEARCH.get(item_id)
+    if item and int(item.get("max_rank", 1)) > 1:
+        try:
+            rank = int(state.get("research_ranks", {}).get(item_id, 0))
+        except (TypeError, ValueError, OverflowError):
+            rank = 0
+        return max(0, min(rank, int(item["max_rank"])))
+    return 1 if item_id in (state.get("research") or []) else 0
+
+
 def has_research(state: dict, item_id: str) -> bool:
-    return item_id in state.get("research", [])
+    return research_rank(state, item_id) > 0
+
+
+def research_bonus(state: dict, item_id: str) -> float:
+    item = content.RESEARCH.get(item_id) or {}
+    return research_rank(state, item_id) * float(item.get("per_rank", 0))
+
+
+def research_cost(item: dict, rank: int) -> int:
+    multiplier = max(1.0, float(item.get("cost_mult", 1.0)))
+    return max(1, int(round(item["data"] * multiplier ** max(0, rank))))
+
+
+def research_level(item: dict, rank: int) -> int:
+    return int(item["level"]) + int(item.get("level_step", 0)) * max(0, rank)
+
+
+def _research_discount(state: dict, item_id: str, base_cost: int) -> int:
+    # The safety cap is above every configured maximum and protects future content.
+    discount = min(0.75, max(0.0, research_bonus(state, item_id)))
+    return max(1, int(base_cost * (1.0 - discount) + 0.5))
+
+
+def research_effect_text(item: dict, rank: int) -> str:
+    template = item.get("effect_template")
+    if template:
+        multiplier = 100 if item.get("effect_percent") else 1
+        per_rank = float(item.get("per_rank", 0)) * multiplier
+        total = rank * per_rank
+        return template.format(rank=rank, max_rank=int(item.get("max_rank", 1)),
+                               per_rank=f"{per_rank:g}", total=f"{total:g}")
+    kind, target = item.get("kind"), item.get("target")
+    if kind == "puzzle" and target in content.PUZZLE_TYPES:
+        puzzle = content.PUZZLE_TYPES[target]
+        return f"Unlocks {puzzle['name']} on the Targets tab. {puzzle['desc']}"
+    if kind == "modifier" and target in content.MODIFIERS:
+        modifier = content.MODIFIERS[target]
+        return f"Adds {modifier['name']} targets to the random Target Board. {modifier['desc']}"
+    if kind == "blueprint" and target in content.CONSUMABLES:
+        consumable = content.CONSUMABLES[target]
+        return f"Unlocks {consumable['name']} in the Shop, crafting and random drops. {consumable['desc']}"
+    return item.get("effect", item["desc"])
 
 
 def puzzle_unlocked(state: dict, puzzle_type: str) -> bool:
@@ -43,17 +96,25 @@ def consumable_unlocked(state: dict, item_id: str) -> bool:
 
 
 def research_view(state: dict) -> list[dict]:
-    level = state.get("level", 1)
+    player_level = state.get("level", 1)
     out = []
     for item_id, item in content.RESEARCH.items():
-        researched = has_research(state, item_id)
+        rank = research_rank(state, item_id)
+        max_rank = int(item.get("max_rank", 1))
+        maxed = rank >= max_rank
+        required_level = research_level(item, rank)
+        cost = research_cost(item, rank)
+        current_effect = research_effect_text(item, rank)
         out.append({
             "id": item_id, "kind": item["kind"], "target": item["target"],
             "name": item["name"], "desc": item["desc"],
-            "level": item["level"], "data": item["data"],
-            "researched": researched,
-            "level_ok": level >= item["level"],
-            "affordable": state.get("data", 0) >= item["data"],
+            "level": required_level, "data": cost,
+            "researched": rank > 0, "rank": rank, "max_rank": max_rank,
+            "repeatable": max_rank > 1, "maxed": maxed,
+            "effect": current_effect, "current_effect": current_effect,
+            "next_effect": research_effect_text(item, rank + 1) if not maxed and max_rank > 1 else "",
+            "level_ok": player_level >= required_level,
+            "affordable": state.get("data", 0) >= cost,
         })
     return out
 
@@ -62,16 +123,29 @@ def research_item(state: dict, item_id: str) -> dict:
     item = content.RESEARCH.get(item_id)
     if not item:
         return {"ok": False, "error": "Unknown research item."}
-    if has_research(state, item_id):
-        return {"ok": False, "error": "Already researched."}
-    if state.get("level", 1) < item["level"]:
-        return {"ok": False, "error": f"Requires level {item['level']}."}
-    if state.get("data", 0) < item["data"]:
-        return {"ok": False, "error": f"Requires {item['data']} data."}
-    state["data"] -= item["data"]
-    state.setdefault("research", []).append(item_id)
-    st.add_log(state, f"Researched {item['name']} (-{item['data']} data).", "research")
-    return {"ok": True, "name": item["name"], "spent": item["data"]}
+    rank = research_rank(state, item_id)
+    max_rank = int(item.get("max_rank", 1))
+    if rank >= max_rank:
+        return {"ok": False, "error": "Already at max rank." if max_rank > 1 else "Already researched."}
+    required_level = research_level(item, rank)
+    cost = research_cost(item, rank)
+    if state.get("level", 1) < required_level:
+        return {"ok": False, "error": f"Requires level {required_level}."}
+    if state.get("data", 0) < cost:
+        return {"ok": False, "error": f"Requires {cost} data."}
+    state["data"] -= cost
+    if max_rank > 1:
+        state.setdefault("research_ranks", {})[item_id] = rank + 1
+    else:
+        state.setdefault("research", []).append(item_id)
+    rank_text = f" to rank {rank + 1}/{max_rank}" if max_rank > 1 else ""
+    st.add_log(state, f"Researched {item['name']}{rank_text} (-{cost} data).", "research")
+    result = {"ok": True, "name": item["name"], "spent": cost,
+              "rank": rank + 1, "max_rank": max_rank, "repeatable": max_rank > 1}
+    if item.get("kind") in ("puzzle", "modifier") or item_id == "upgrade_targets":
+        result["message"] = "Target options updated. Paid modifier scans are preserved; new targets need a new scan."
+        st.add_log(state, "Target options updated; scanned modifier snapshots preserved.", "research")
+    return result
 
 
 # --- budget ----------------------------------------------------------------------
@@ -138,14 +212,24 @@ def _target_key(puzzle_type: str, target_level: int, seed: int) -> str:
 def targets(state: dict) -> list[dict]:
     level = state.get("level", 1)
     seed = int(state.get("target_seed") or 1)
+    snapshot_migration = not isinstance(state.get("scanned_modifiers"), dict)
+    if snapshot_migration:
+        state["scanned_modifiers"] = {}
+    scanned_modifiers = state["scanned_modifiers"]
     rng = random.Random(seed)
     unlocked_mods = [mid for mid in content.MODIFIERS if modifier_unlocked(state, mid)]
     out = []
+    target_rank = research_rank(state, "upgrade_targets")
+    offsets = [-1, 0, 2, 5]
+    if target_rank >= 1:
+        offsets.insert(0, -3)
+    if target_rank >= 2:
+        offsets.insert(-1, 3)
     for ptype_id, ptype in content.PUZZLE_TYPES.items():
         bud = budget(state, ptype_id)
         locked = not puzzle_unlocked(state, ptype_id)
         seen = set()
-        for offset in (-1, 0, 2, 5):
+        for offset in offsets:
             tl = max(1, min(level + 5, level + offset + rng.choice((-1, 0, 1))))
             if tl in seen:
                 continue
@@ -154,6 +238,12 @@ def targets(state: dict) -> list[dict]:
             modifier_id = None
             if not locked and unlocked_mods and rng.random() < 0.45:
                 modifier_id = rng.choice(unlocked_mods)
+            if snapshot_migration and key in state.get("scanned_targets", []):
+                # Preserve what legacy players actually paid to reveal.
+                scanned_modifiers[key] = modifier_id
+            if key in scanned_modifiers:
+                # Research may add options, but can never launder a paid scan.
+                modifier_id = scanned_modifiers[key]
             scanned = key in state.get("scanned_targets", [])
             mod = content.MODIFIERS.get(modifier_id) if modifier_id else None
             modifier_view = None
@@ -181,11 +271,13 @@ def targets(state: dict) -> list[dict]:
 
 
 def reroll_cost(state: dict) -> int:
-    return content.REROLL_BASE_DATA + state.get("level", 1) * content.REROLL_DATA_PER_LEVEL
+    base = content.REROLL_BASE_DATA + state.get("level", 1) * content.REROLL_DATA_PER_LEVEL
+    return _research_discount(state, "upgrade_reroll", base)
 
 
 def scan_cost(state: dict) -> int:
-    return content.SCAN_BASE_DATA + state.get("level", 1) * content.SCAN_DATA_PER_LEVEL
+    base = content.SCAN_BASE_DATA + state.get("level", 1) * content.SCAN_DATA_PER_LEVEL
+    return _research_discount(state, "upgrade_scanner", base)
 
 
 def reroll_targets(state: dict, rng: random.Random) -> dict:
@@ -194,6 +286,8 @@ def reroll_targets(state: dict, rng: random.Random) -> dict:
         return {"ok": False, "error": f"Requires {cost} data."}
     state["data"] -= cost
     state["target_seed"] = rng.randrange(1, 2**31)
+    state["scanned_targets"] = []
+    state["scanned_modifiers"] = {}
     st.add_log(state, f"Rerolled target board (-{cost} data).", "research")
     return {"ok": True, "spent": cost, "targets": targets(state)}
 
@@ -214,6 +308,8 @@ def scan_target(state: dict, key: str) -> dict:
     state["data"] -= cost
     state.setdefault("scanned_targets", []).append(key)
     state["scanned_targets"] = state["scanned_targets"][-200:]
+    state.setdefault("scanned_modifiers", {})[key] = target.get("modifier_id")
+    state["scanned_modifiers"] = dict(list(state["scanned_modifiers"].items())[-200:])
     st.add_log(state, f"Scanned a target modifier (-{cost} data).", "research")
     return {"ok": True, "spent": cost, "target": next(t for t in targets(state) if t["key"] == key)}
 
@@ -315,13 +411,24 @@ def buy_consumable(state: dict, item_id: str) -> dict:
     return {"ok": True, "item": item["name"], "spent": price}
 
 
+def craft_costs(state: dict, item_id: str) -> dict:
+    item = content.CONSUMABLES.get(item_id)
+    if not item:
+        return {"credits": 0, "data": 0}
+    recipe = item["craft"]
+    return {
+        "credits": _research_discount(state, "upgrade_crafting", int(recipe["credits"])),
+        "data": _research_discount(state, "upgrade_crafting", int(recipe["data"])),
+    }
+
+
 def craft_consumable(state: dict, item_id: str) -> dict:
     item = content.CONSUMABLES.get(item_id)
     if not item:
         return {"ok": False, "error": "Unknown item."}
     if not consumable_unlocked(state, item_id):
         return {"ok": False, "error": "Research the blueprint first."}
-    recipe = item["craft"]
+    recipe = craft_costs(state, item_id)
     if state["credits"] < recipe["credits"] or state.get("data", 0) < recipe["data"]:
         return {"ok": False, "error": f"Requires {recipe['credits']} credits and {recipe['data']} data."}
     state["credits"] -= recipe["credits"]
@@ -333,15 +440,32 @@ def craft_consumable(state: dict, item_id: str) -> dict:
 
 
 def _apply_overclock(active: dict) -> dict:
-    active["reward_mult"] = float(active.get("reward_mult", 1.0)) * 2
+    # Never double the multiplier when no real budget can be sacrificed.
     if active.get("turns_max"):
-        active["turns_left"] = max(1, int(active.get("turns_left", 1) * 0.75))
+        remaining = int(active.get("turns_left", 0))
+        if remaining <= 1:
+            return {"ok": False, "error": "Overclock requires at least 2 turns."}
     elif active.get("lives_max"):
-        active["lives_left"] = max(1, int(active.get("lives_left", 1) * 0.75))
+        remaining = int(active.get("lives_left", 0))
+        if remaining <= 1:
+            return {"ok": False, "error": "Overclock requires at least 2 lives."}
     elif active.get("time_max"):
         remaining = max(0, active.get("deadline", time.time()) - time.time())
+        if remaining <= 0:
+            return {"ok": False, "error": "Overclock requires remaining time."}
+    else:
+        return {"ok": False, "error": "This puzzle has no budget to overclock."}
+
+    active["reward_mult"] = float(active.get("reward_mult", 1.0)) * 2
+    if active.get("turns_max"):
+        lost = max(1, int(remaining * 0.25 + 0.5))
+        active["turns_left"] = max(1, remaining - lost)
+    elif active.get("lives_max"):
+        lost = max(1, int(remaining * 0.25 + 0.5))
+        active["lives_left"] = max(1, remaining - lost)
+    else:
         active["deadline"] = time.time() + remaining * 0.75
-    return {"ok": True, "message": "Overclocked: double rewards, 25% less remaining budget."}
+    return {"ok": True, "message": "Overclocked: double rewards, about 25% less remaining budget."}
 
 
 def use_consumable(state: dict, item_id: str, rng: random.Random | None = None) -> dict:
@@ -450,7 +574,8 @@ def set_specialization(state: dict, puzzle_type: str) -> dict:
 
 def respec_cost(state: dict) -> int:
     ranks = sum(state.get("skills", {}).values())
-    return content.RESPEC_BASE_DATA + ranks * content.RESPEC_DATA_PER_RANK
+    base = content.RESPEC_BASE_DATA + ranks * content.RESPEC_DATA_PER_RANK
+    return _research_discount(state, "upgrade_respec", base)
 
 
 def respec_skills(state: dict) -> dict:
@@ -501,7 +626,8 @@ def grant_gear(state: dict, gear_id: str, rng: random.Random) -> dict | None:
         return None
     existing = next((g for g in state.get("gear", []) if g.get("id") == gear_id), None)
     if existing:
-        value = content.RARITY_DATA_VALUE.get(item["rarity"], 50)
+        base_value = content.RARITY_DATA_VALUE.get(item["rarity"], 50)
+        value = int(base_value * (1.0 + research_bonus(state, "upgrade_salvage")) + 0.5)
         state["data"] = state.get("data", 0) + value
         return {"uid": existing.get("uid"), "id": gear_id, "name": item["name"],
                 "icon": item["icon"], "rarity": item["rarity"], "desc": item["desc"],
@@ -556,9 +682,14 @@ def reward_puzzle(state: dict, puzzle_type: str, target_level: int, rng: random.
         mult *= content.MAINFRAME_REWARD_MULT
     diff_mult = max(0.5, target_level / max(1, level))
     credits_before_hints = int(rng.uniform(80, 160) * target_level * diff_mult * mult)
-    data = int(rng.uniform(40, 90) * target_level * diff_mult * mult)
+    base_data = int(rng.uniform(40, 90) * target_level * diff_mult * mult)
     xp_before_hints = int(rng.uniform(30, 60) * (1 + target_level * 0.2) * mult)
     hints_used = max(0, int(active.get("hints_used", 0)))
+    clean_data_bonus = 0
+    data = base_data
+    if hints_used == 0:
+        data = int(base_data * (1.0 + research_bonus(state, "upgrade_clean_data")) + 0.5)
+        clean_data_bonus = data - base_data
     hint_mult = hint_reward_multiplier(state, active)
     credits = int(credits_before_hints * hint_mult)
     xp = int(xp_before_hints * hint_mult)
@@ -594,6 +725,7 @@ def reward_puzzle(state: dict, puzzle_type: str, target_level: int, rng: random.
             "levels_gained": levels, "consumable_drop": consumable_drop,
             "gear_drop": gear_drop, "reward_mult": mult, "bonus_crypto": bonus_crypto,
             "hints_used": hints_used, "hint_reward_mult": hint_mult,
+            "clean_data_bonus": clean_data_bonus,
             "credits_before_hints": credits_before_hints, "xp_before_hints": xp_before_hints}
 
 
@@ -843,8 +975,9 @@ def record_daily(state: dict, active: dict) -> dict:
     daily = active.get("daily") or {}
     date = daily.get("date") or _utc_date()
     score = int(active.get("target_level", 1) * 100 + budget_ratio(active) * 100)
-    crypto = 2 + active.get("target_level", 1) // 3
-    data = 25 + active.get("target_level", 1) * 5
+    reward_mult = 1.0 + research_bonus(state, "upgrade_daily")
+    crypto = int((2 + active.get("target_level", 1) // 3) * reward_mult + 0.5)
+    data = int((25 + active.get("target_level", 1) * 5) * reward_mult + 0.5)
     state["crypto"] = state.get("crypto", 0) + crypto
     state["data"] = state.get("data", 0) + data
     record = state.setdefault("daily", {})
@@ -855,7 +988,8 @@ def record_daily(state: dict, active: dict) -> dict:
     record["wins"] = record.get("wins", 0) + 1
     state.setdefault("stats", {})["daily_wins"] = state.get("stats", {}).get("daily_wins", 0) + 1
     st.add_log(state, f"Daily challenge complete: {score} points.", "success")
-    return {"score": score, "crypto": crypto, "data": data, "date": date}
+    return {"score": score, "crypto": crypto, "data": data, "date": date,
+            "research_mult": reward_mult}
 
 
 # --- Mainframe ---------------------------------------------------------------------

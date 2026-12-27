@@ -89,8 +89,15 @@
 
   <section id="tab-research" class="tab-page hidden">
     <div class="panel" style="border-color:var(--blue)">
-      <h2 style="color:var(--blue)">// RESEARCH LAB <span class="dim">— spend data on knowledge and options</span></h2>
-      <p class="dim small mb">Unlock new puzzle types, target modifiers and advanced consumable blueprints. Data does not simply buy raw power.</p>
+      <h2 style="color:var(--blue)">// RESEARCH LAB <span class="dim">— unlocks and long-term upgrades</span></h2>
+      <p class="dim small mb">Choose one-time unlocks or invest in repeatable ranks. Every card explains its exact current effect and, for upgrades, the next rank. Higher ranks cost more data and require a higher level.</p>
+      <div class="research-filters" id="research-filters" aria-label="Filter research">
+        <button type="button" class="active" data-action="research-filter" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" data-action="research-filter" data-filter="upgrade" aria-pressed="false">Upgrades</button>
+        <button type="button" data-action="research-filter" data-filter="unlock" aria-pressed="false">Unlocks</button>
+        <button type="button" data-action="research-filter" data-filter="blueprint" aria-pressed="false">Blueprints</button>
+      </div>
+      <div id="research-summary" class="research-summary" aria-live="polite"></div>
       <div id="research-list"></div>
     </div>
     <div class="panel">
@@ -253,14 +260,23 @@
       <div class="help-section help-screen" id="help-currencies"><h3>// CURRENCIES — WHAT EACH ONE DOES</h3>
         <ul>
           <li><span class="green"><b>Credits</b></span> are the general spending currency. Use them in the Shop for consumables, pay the credit part of crafting, or choose a fixed stake on the separate Slots tab. Slots uses fictional game credits only.</li>
-          <li><span class="blue"><b>Data</b></span> represents knowledge. Spend it in Research to unlock puzzle types, modifiers and blueprints; use it for crafting, target-board rerolls, modifier scans and full skill respecs.</li>
+          <li><span class="blue"><b>Data</b></span> represents knowledge. Spend it in Research on one-time unlocks and repeatable upgrade ranks; use it for crafting, target-board rerolls, modifier scans and full skill respecs.</li>
           <li><span class="amber"><b>Crypto</b></span> is the rare currency for loot crates. Crates can contain supplies, permanent gear or cosmetics; duplicate gear and cosmetics convert to data instead of being wasted.</li>
           <li><b>XP and levels</b> are separate from all three currencies. XP fills the level bar; each level grants one skill point to spend in Skills. There is no maximum level.</li>
         </ul>
       </div>
+      <div class="help-section help-screen" id="help-research"><h3>// RESEARCH — UNLOCKS &amp; REPEATABLE RANKS</h3>
+        <p>Research uses <b>data</b>. The filter buttons separate one-time unlocks, repeatable upgrades and consumable blueprints. Every card states what the research actually changes; it does not use vague bonus text.</p>
+        <ul>
+          <li><b>One-time unlocks</b> add a puzzle type, an optional target modifier or a consumable blueprint. After purchase, that card shows Researched. Puzzle and modifier unlocks add options; they do not automatically give extra budget.</li>
+          <li><b>Repeatable upgrades</b> show Rank, current effect and the exact effect of the next rank. Example: Reroll Algorithms rank 1 gives an 8% reroll discount; rank 2 gives 16%. Rank pips show your progress.</li>
+          <li><b>Scaling requirements:</b> every next rank costs more data and requires a higher player level. The card always shows the requirement for the next purchase. A locked or unaffordable button does not spend data.</li>
+          <li><b>Limited effects:</b> upgrades affect only their stated system. For example, Modifier Decryption reduces scan costs but does not reveal modifiers automatically, and Clean-Room Analysis increases data only on wins where you used zero hints.</li>
+          <li><b>Blueprints remain consumable:</b> researching Chrono Surge or Turn Capacitor allows that item to be bought, crafted or found. Using it helps one puzzle attempt; it does not create a permanent bonus.</li>
+        </ul></div>
       <div class="help-section help-screen" id="help-items"><h3>// CONSUMABLES &amp; GEAR</h3>
         <p><b>Consumables are single-use.</b> They appear in the puzzle screen only when they apply to that puzzle. Hints reveal a correct action; other items add time, moves, lives, scans, replays or shields, slow a sequence, or undo a Circuit Route rotation. Check the colored puzzle dots on an item to see where it works.</p>
-        <p><b>Overclock</b> doubles the puzzle reward multiplier but cuts the remaining budget by 25%. It is a risk/reward choice, not a free upgrade.</p>
+        <p><b>Overclock</b> doubles the puzzle reward multiplier but cuts about 25% of the remaining turns, lives or time. Turns and lives always lose at least 1, and Overclock cannot be used at only 1 turn or life, so repeated use cannot create free multipliers.</p>
         <p><b>Hint reward penalty:</b> every hint used reduces the credits and XP earned on a win by 10% per hint, down to a minimum multiplier of 25%. Data, crypto and drops are not reduced. Intuition gives no free hints; each rank reduces this penalty by 2%. The rare Oracle Chip gives one hint per puzzle, but using it counts toward the penalty too.</p>
         <p><b>Permanent gear</b> is rare and comes only from puzzle drops, crypto crates or random Slots prizes. Equip it in Gear for a lasting bonus. Duplicates convert to data. Consumables and permanent gear are different: buying more consumables does not make them permanent.</p></div>
       <div class="help-section help-screen" id="help-modifiers"><h3>// TARGET MODIFIERS</h3>
@@ -271,6 +287,7 @@
           <li><b>Unstable:</b> randomizes the available budget within its configured range.</li>
           <li><b>Honeypot:</b> costs a percentage of your credits if you fail the puzzle.</li>
           <li><b>Bonus Objective:</b> pays bonus crypto when you win with at least 25% of the original budget remaining.</li>
+          <li><b>Lockdown:</b> combines 20% less starting budget with all hints disabled, but pays 80% more rewards. Other consumables still work.</li>
         </ul></div>
       <div class="help-section help-screen" id="help-crates"><h3>// CRYPTO CRATES</h3>
         <p>Crates are bought with <b>crypto only</b> in the Shop. Every crate lists its exact odds and current pity count before you open it. Common results are consumables or currency; rarer results are permanent gear or cosmetics.</p>
@@ -288,7 +305,7 @@
           <li><b>Daily Challenge:</b> players at the same level receive the same fixed-seed puzzle each UTC day. Finish it for a score plus bonus data and crypto; the leaderboard compares scores. A completed daily cannot be farmed repeatedly.</li>
           <li><b>Mainframe:</b> unlocks at player level 5. It is a two-stage boss operation with multiplied final rewards and one attempt per UTC day. Hint usage carries from the first stage into the second.</li>
           <li><b>Mastery:</b> solving 10, 50 and 100 puzzles of one type unlocks mastery rewards and titles. Open Gear to select an unlocked title or cosmetic theme.</li>
-          <li><b>Skills and Research:</b> Skills improve specific budgets or utility; Specialist improves only your chosen puzzle type. Research spends data on new puzzle types, modifiers and item blueprints. A full skill respec refunds skill points for data.</li>
+          <li><b>Skills and Research:</b> Skills improve specific budgets or utility; Specialist improves only your chosen puzzle type. Research spends data on one-time unlocks and capped repeatable ranks with rising costs and level requirements. A full skill respec refunds skill points for data.</li>
           <li><b>Targets:</b> use Reroll board to replace the available random targets for data. Higher target levels are not automatically better: choose one your current budget can realistically solve.</li>
         </ul></div>
     </div>

@@ -169,8 +169,8 @@ with TestClient(app) as c:
     r = start("signal_sequence", 1)
     check("locked puzzle rejected", r.json().get("ok") is False)
     state = load()
-    state["level"] = 4
-    state["data"] = 400
+    state["level"] = 5
+    state["data"] = 600
     save(state)
     r = post("/api/research", {"item_id": "unlock_signal"})
     check("research signal unlock", r.json().get("ok") is True)

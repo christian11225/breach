@@ -133,6 +133,7 @@ def apply_consumable(active: dict, item: dict) -> dict:
     if effect == "slow":
         amount = int(item.get("amount", 300))
         active["speed_ms"] += amount
-        return {"ok": True, "message": f"Playback slowed by {amount} ms per signal.",
-                "speed_ms": active["speed_ms"]}
+        active["playback_id"] += 1  # replay immediately so the new speed is audible
+        return {"ok": True, "message": f"Playback slowed by {amount} ms per signal; replaying now.",
+                "speed_ms": active["speed_ms"], "playback_id": active["playback_id"]}
     return {"ok": False, "error": "Cannot use that here."}

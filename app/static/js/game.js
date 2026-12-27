@@ -10,6 +10,7 @@ const G = {
   dailyLeaders: [],
   currentTab: "targets",
   puzzleFilter: "",
+  researchFilter: "all",
   puzzleEndAt: 0,
   puzzleTimer: null,
   signalPlayedId: 0,
@@ -385,14 +386,16 @@ async function scanTarget(key) {
 
 // ---------- shared puzzle UI ---------------------------------------------------------
 
-function consumableButton(itemId, label, extraDisabled) {
+function consumableButton(itemId, label, extraDisabled, hideEmpty = false) {
   const count = (G.state.consumables || {})[itemId] || 0;
+  if (hideEmpty && count <= 0) return "";
   return actionButton("consumable", esc(label) + " (" + count + ")", { item: itemId }, "small",
     count <= 0 || extraDisabled);
 }
 
 function hintButton(extraDisabled) {
   const active = G.state.active;
+  if (active && active.no_hints) return actionButton("", "🚫 Hints disabled", {}, "small", true);
   const chips = (G.state.consumables || {}).hint || 0;
   const free = active ? (active.hints_left || 0) : 0;
   const total = free + chips;
@@ -402,6 +405,7 @@ function hintButton(extraDisabled) {
 function puzzleHeader(a) {
   let html = '<div class="small dim mb">Target level ' + a.target_level;
   if (a.modifier) html += " · Modifier: <span class=\"amber\">" + esc(a.modifier) + "</span>";
+  if (a.no_hints) html += " · <span class=\"red\">Hints disabled</span>";
   if (a.reward_mult && a.reward_mult !== 1) html += " · Reward ×" + a.reward_mult;
   if (a.hints_used) html += " · <span class=\"amber\">Hints: " + a.hints_used + " · credits/XP ×" +
     Math.round((a.hint_reward_mult === undefined ? 1 : a.hint_reward_mult) * 100) + "%</span>";
@@ -506,6 +510,7 @@ function renderCodeCrack(a) {
     '<div class="small dim mt">Guesses: ' + (a.history || []).length + "</div></div>";
   html += '<div class="flex mt" style="gap:6px">' + hintButton(false) +
     consumableButton("extra_time", "⏱️ +15s", false) +
+    consumableButton("time_plus", "⏳ +45s", false, true) +
     consumableButton("overclock", "🧨 Overclock", false) + "</div>";
   html += '<div class="center mt">' + actionButton("abandon", "Abandon", {}, "small danger") + "</div>";
   G.puzzleEndAt = Date.now() + a.time_left * 1000;
@@ -577,7 +582,9 @@ function renderGridBreach(a) {
   }
   html += '<div class="pg-grid" style="grid-template-columns:repeat(' + n + ',1fr)">' + cells.join("") + "</div>" +
     '<div class="flex" style="gap:6px;justify-content:center">' + hintButton(false) +
-    consumableButton("extra_time", "⏱️ +15s", false) + consumableButton("overclock", "🧨 Overclock", false) + "</div>" +
+    consumableButton("extra_time", "⏱️ +15s", false) +
+    consumableButton("time_plus", "⏳ +45s", false, true) +
+    consumableButton("overclock", "🧨 Overclock", false) + "</div>" +
     '<div class="center mt">' + actionButton("abandon", "Abandon", {}, "small danger") + "</div>";
   G.puzzleEndAt = Date.now() + a.time_left * 1000;
   return html;
@@ -634,7 +641,10 @@ function renderSignalSequence(a) {
     actionButton("replay", "🔂 Replay (" + a.replays_left + ")", {}, "small", disabled || a.replays_left <= 0) +
     hintButton(disabled) + consumableButton("replay", "🔂 Replay Chip", disabled) +
     consumableButton("extra_life", "❤️ Extra Life", disabled) +
-    consumableButton("slow_motion", "🐢 Slow", disabled) + consumableButton("overclock", "🧨 Overclock", disabled) +
+    consumableButton("life_plus", "💚 +2 Lives", disabled, true) +
+    consumableButton("slow_motion", "🐢 +300ms", disabled) +
+    consumableButton("slow_plus", "🐌 +600ms", disabled, true) +
+    consumableButton("overclock", "🧨 Overclock", disabled) +
     "</div>" + '<div class="center mt">' + actionButton("abandon", "Abandon", {}, "small danger") + "</div>";
   return html;
 }
@@ -732,6 +742,7 @@ function renderCircuitRoute(a) {
     '<span class="circuit-legend-sink">■</span> fixed SINK</div>' +
     '<div class="flex mt" style="justify-content:center;gap:6px">' + hintButton(false) +
     consumableButton("undo", "↩️ Undo", false) + consumableButton("extra_turn", "🔁 +2 Moves", false) +
+    consumableButton("turn_plus", "🔋 +4 Moves", false, true) +
     consumableButton("overclock", "🧨 Overclock", false) + "</div>" +
     '<div class="center mt">' + actionButton("abandon", "Abandon", {}, "small danger") + "</div>";
   return html;
@@ -764,6 +775,7 @@ function renderLogicLock(a) {
   }
   html += "</div>" + actionButton("logic-submit", "▶ Test configuration", {}, "primary block mt") +
     '<div class="flex mt" style="gap:6px">' + hintButton(false) + consumableButton("extra_turn", "🔁 +2 Attempts", false) +
+    consumableButton("turn_plus", "🔋 +4 Attempts", false, true) +
     consumableButton("overclock", "🧨 Overclock", false) + "</div>";
   if (a.hint) html += '<p class="amber small">Hint: gate ' + (a.hint.slot + 1) + " should be <b>" + esc(a.hint.gate) + "</b>.</p>";
   html += '<div class="mt"><h3 class="small blue">Required truth table</h3><div style="overflow-x:auto"><table class="admin"><thead><tr><th>Inputs</th><th>Output</th></tr></thead><tbody>' +
@@ -823,7 +835,10 @@ function renderPacketPath(a) {
   html += '<div class="packet-grid" style="grid-template-columns:repeat(' + n + ',1fr)">' + cells.join("") + "</div>" +
     '<div class="flex mt" style="justify-content:center;gap:6px">' + hintButton(false) +
     consumableButton("deep_scan", "🔎 +2 Scans", false) + consumableButton("decoy", "🛡️ Shield", false) +
-    consumableButton("extra_turn", "🔁 +2 Moves", false) + consumableButton("overclock", "🧨 Overclock", false) + "</div>" +
+    consumableButton("scan_plus", "🛰️ +4 Scans", false, true) +
+    consumableButton("extra_turn", "🔁 +2 Moves", false) +
+    consumableButton("turn_plus", "🔋 +4 Moves", false, true) +
+    consumableButton("overclock", "🧨 Overclock", false) + "</div>" +
     '<div class="center mt">' + actionButton("abandon", "Abandon", {}, "small danger") + "</div>";
   return html;
 }
@@ -984,16 +999,69 @@ async function upgradeSkill(id) { await runAction("/api/skill/upgrade", { skill_
 function renderResearch() {
   const container = $("research-list");
   if (!G.researchItems.length) { container.innerHTML = '<p class="dim">Loading research…</p>'; return; }
-  container.innerHTML = G.researchItems.map(item => {
-    let button;
-    if (item.researched) button = actionButton("", "✓ Researched", {}, "small", true);
-    else button = actionButton("research", "Research", { id: item.id }, "small primary",
-      !item.level_ok || !item.affordable);
-    return '<div class="card"><div class="row"><span class="title">' + esc(item.name) + "</span>" +
-      '<span class="tag ' + (item.researched ? "green" : "blue") + '">' + esc(item.kind) + "</span></div>" +
-      '<div class="desc">' + esc(item.desc) + "</div>" +
-      '<div class="row"><span class="small dim">Level ' + item.level + " · " + fmt(item.data) + " data</span>" + button + "</div></div>";
-  }).join("");
+  const items = G.researchItems;
+  const kindLabels = { puzzle: "Puzzle", modifier: "Target modifier", blueprint: "Blueprint", upgrade: "Repeatable" };
+  const groups = [
+    { id: "upgrade", kinds: ["upgrade"], title: "// REPEATABLE UPGRADES",
+      desc: "Every rank is permanent. The next rank costs more data and requires a higher player level; current and next effects are shown on each card." },
+    { id: "unlock", kinds: ["puzzle", "modifier"], title: "// PUZZLE & TARGET UNLOCKS",
+      desc: "One-time unlocks add new puzzle types or optional high-risk target modifiers. Existing normal targets remain available." },
+    { id: "blueprint", kinds: ["blueprint"], title: "// CONSUMABLE BLUEPRINTS",
+      desc: "One-time unlocks allow an item in the Shop, crafting and random drops. Every blueprint item remains single-use." },
+  ];
+  const matches = item => G.researchFilter === "all" ||
+    (G.researchFilter === "unlock" ? (item.kind === "puzzle" || item.kind === "modifier") : item.kind === G.researchFilter);
+  const oneTime = items.filter(item => !item.repeatable);
+  const upgrades = items.filter(item => item.repeatable);
+  const unlocked = oneTime.filter(item => item.researched).length;
+  const ranks = upgrades.reduce((total, item) => total + item.rank, 0);
+  const maxRanks = upgrades.reduce((total, item) => total + item.max_rank, 0);
+  if ($("research-summary")) {
+    $("research-summary").innerHTML = '<b>' + unlocked + "/" + oneTime.length + "</b> one-time unlocks · <b>" +
+      ranks + "/" + maxRanks + "</b> upgrade ranks · <b>" + fmt(G.state.resources.data) + "</b> data available";
+  }
+  document.querySelectorAll('[data-action="research-filter"]').forEach(button => {
+    const selected = button.dataset.filter === G.researchFilter;
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-pressed", selected);
+  });
+  let html = "";
+  groups.forEach(group => {
+    if (G.researchFilter !== "all" && G.researchFilter !== group.id) return;
+    const groupItems = items.filter(item => group.kinds.includes(item.kind) && matches(item));
+    if (!groupItems.length) return;
+    html += '<section class="research-group" data-research-group="' + group.id + '"><h3>' + group.title + "</h3>" +
+      '<p class="small dim">' + group.desc + "</p>" + groupItems.map(item => {
+        const maxed = item.maxed;
+        const button = maxed ? actionButton("", item.repeatable ? "✓ Max rank" : "✓ Researched", {}, "small", true) :
+          actionButton("research", item.repeatable ? "Upgrade" : "Research", { id: item.id }, "small primary",
+            !item.level_ok || !item.affordable);
+        const rankText = item.repeatable ? "Rank " + item.rank + "/" + item.max_rank :
+          (item.researched ? "Unlocked" : "One-time unlock");
+        let pips = "";
+        if (item.repeatable) {
+          pips = '<div class="skill-pips research-pips" aria-label="Rank ' + item.rank + " of " + item.max_rank + '">';
+          for (let index = 0; index < item.max_rank; index++) {
+            pips += '<span class="skill-pip' + (index < item.rank ? " filled" : "") + '"></span>';
+          }
+          pips += "</div>";
+        }
+        const requirements = maxed ? '<span class="green">Maximum reached</span>' :
+          '<span class="' + (item.level_ok ? "dim" : "red") + '">Level ' + item.level + "</span>" +
+          '<span class="' + (item.affordable ? "amber" : "red") + '">' + fmt(item.data) + " data</span>";
+        return '<div class="card research-card" data-research-id="' + esc(item.id) + '">' +
+          '<div class="row"><span class="title">' + esc(item.name) + '</span><span class="tag ' +
+          (maxed ? "green" : (item.repeatable ? "blue" : "dim")) + '">' + esc(kindLabels[item.kind] || item.kind) + "</span></div>" +
+          '<div class="small dim research-rank-line">' + rankText + "</div>" +
+          '<div class="desc">' + esc(item.desc) + "</div>" +
+          '<div class="research-effect"><b>' + (item.repeatable ? "Current effect" : "What it does") + ":</b> " +
+          esc(item.current_effect || item.effect) + "</div>" +
+          (item.next_effect ? '<div class="research-next"><b>Next rank:</b> ' + esc(item.next_effect) + "</div>" : "") +
+          pips + '<div class="row research-buy-row"><div class="research-requirements">' + requirements + "</div>" +
+          button + "</div></div>";
+      }).join("") + "</section>";
+  });
+  container.innerHTML = html || '<p class="dim center mt">No research matches this filter.</p>';
 }
 
 async function researchItem(id) {
@@ -1063,15 +1131,16 @@ function renderShop() {
     const item = items[id];
     const unlocked = !item.blueprint || (s.research || []).includes(item.blueprint);
     const owned = (s.consumables || {})[id] || 0;
+    const craft = (s.craft_costs || {})[id] || item.craft;
     const buyDisabled = !unlocked || s.resources.credits < item.price;
-    const craftDisabled = !unlocked || s.resources.credits < item.craft.credits || s.resources.data < item.craft.data;
+    const craftDisabled = !unlocked || s.resources.credits < craft.credits || s.resources.data < craft.data;
     return '<div class="card" data-shop-item="' + esc(id) + '"><div class="row"><span class="title">' +
       esc(item.icon) + " " + esc(item.name) + "</span>" +
       '<span class="tag amber">' + fmt(item.price) + " cr</span></div>" +
       '<div class="desc">' + esc(item.desc) + "</div>" +
       puzzleApplicability(item.puzzles, "Works on") +
       (!unlocked ? '<div class="small red">Blueprint required in Research.</div>' : "") +
-      '<div class="small dim">Owned: ' + owned + " · Craft: " + item.craft.credits + " cr + " + item.craft.data + " data</div>" +
+      '<div class="small dim">Owned: ' + owned + " · Craft: " + fmt(craft.credits) + " cr + " + fmt(craft.data) + " data</div>" +
       '<div class="row mt">' + actionButton("buy", "Buy", { item: id }, "small primary", buyDisabled) +
       actionButton("craft", "Craft", { item: id }, "small", craftDisabled) + "</div></div>";
   }).join("") : '<p class="dim center mt">No items match this filter.</p>';
@@ -1494,6 +1563,7 @@ async function handleAction(el) {
     return render();
   }
   if (action === "clear-puzzle-filter") { G.puzzleFilter = ""; return render(); }
+  if (action === "research-filter") { G.researchFilter = d.filter || "all"; return renderResearch(); }
   if (action === "jump-target") return jumpToTarget(d.type);
   if (action === "scroll-targets") return $("available-targets").scrollIntoView({ behavior: "smooth", block: "start" });
   if (action === "go-targets") return switchTab("targets");

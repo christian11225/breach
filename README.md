@@ -27,10 +27,16 @@ The last four are unlocked through the Research Lab. Every puzzle supports hints
 
 In Circuit Route, SOURCE and SINK are fixed endpoints: they never rotate and accept a neighbouring ordinary tile that points toward them. Between two ordinary tiles, both must point at each other. Ordinary straight tiles (`─` and `│`) still rotate clockwise, and alternate powered routes count.
 
+## Research
+
+The Research Lab has 26 entries: 18 one-time puzzle/modifier/blueprint unlocks and 8 capped repeatable upgrades. Existing saves keep their original unlocks; repeatable ranks are stored separately in `research_ranks`.
+
+Every card explains its exact current effect and the next rank's effect. Upgrade costs grow exponentially and each rank also raises the player-level requirement. Effects are deliberately limited to their stated system: target rerolls, modifier scans, crafting, duplicate-gear salvage, skill respecs, Daily Challenge bonuses, target choices, or data from zero-hint wins. Rank 0 preserves the original mechanics. Advanced blueprint items remain single-use consumables.
+
 ## Currencies
 
 - **Credits:** buy consumables, pay the credit part of crafting and play fixed-stake Slots with transparent odds and rare jackpots.
-- **Data:** research puzzle types, modifiers and blueprints; craft items; reroll targets; scan modifiers; respec skills.
+- **Data:** research one-time unlocks and repeatable upgrade ranks; craft items; reroll targets; scan modifiers; respec skills.
 - **Crypto:** buy loot crates. Crates have transparent odds, pity timers, weekly cosmetics and duplicate-to-data conversion.
 
 ## Slots
@@ -70,6 +76,7 @@ Open http://localhost:8097. The first admin is created from the environment on f
 venv/bin/python test_breach.py                 # original end-to-end regression: 90 checks
 venv/bin/python test_expansion.py              # full expansion integration: 141 checks
 venv/bin/python test_balance_update.py         # timer/hint/Slots/settlement: 81 checks
+venv/bin/python test_research_upgrades.py      # Research ranks/effects/migration: 63 checks
 venv/bin/python test_puzzle_signal_logic.py    # Signal/Logic modules: 166 checks
 venv/bin/python test_puzzle_circuit_packet.py  # Circuit/Packet modules: 13 unittest cases
 ```

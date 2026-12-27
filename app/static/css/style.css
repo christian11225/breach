@@ -260,6 +260,31 @@ button.puzzle-legend-item.selected .puzzle-dot { box-shadow: 0 0 0 3px rgba(255,
 .skill-pip { width: 12px; height: 12px; border: 1px solid var(--border); border-radius: 2px; }
 .skill-pip.filled { background: var(--green); border-color: var(--green); }
 
+/* ---------- research lab ---------- */
+.research-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.research-filters button { min-height: 40px; padding: 7px 13px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg-panel2); color: var(--text-dim); font-family: var(--mono); font-size: 0.75rem; cursor: pointer; }
+.research-filters button.active { color: var(--blue); border-color: var(--blue); background: rgba(85,170,255,0.08); }
+.research-summary { padding: 8px 10px; margin-bottom: 12px; border: 1px solid var(--border); border-radius: 6px;
+  color: var(--text-dim); font-size: 0.75rem; line-height: 1.5; }
+.research-summary b { color: var(--text); }
+.research-group { margin-top: 20px; }
+.research-group > h3 { color: var(--blue); font-size: 0.85rem; letter-spacing: 1px; margin-bottom: 6px; }
+.research-group > p { line-height: 1.55; margin-bottom: 10px; }
+.research-rank-line { margin-top: 4px; letter-spacing: 0.5px; text-transform: uppercase; }
+.research-effect, .research-next { margin: 8px 0; padding: 8px 10px; border-left: 3px solid var(--blue);
+  background: rgba(85,170,255,0.045); font-size: 0.76rem; line-height: 1.55; }
+.research-next { border-left-color: var(--green); background: rgba(51,255,102,0.04); color: var(--green); }
+.research-pips { margin: 8px 0; }
+.research-buy-row { margin-top: 10px; align-items: flex-end; }
+.research-requirements { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 0.75rem; }
+@media (max-width: 480px) {
+  .research-filters button { flex: 1 1 40%; min-height: 44px; }
+  .research-buy-row { align-items: stretch; flex-direction: column; }
+  .research-buy-row button.btn { width: 100%; min-height: 44px; }
+  .research-requirements { justify-content: space-between; }
+}
+
 /* ---------- modal ---------- */
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(0,0,0,0.8);

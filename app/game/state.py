@@ -6,7 +6,7 @@ A puzzle-combat game: levels, currencies, consumables (single-use), gear
 
 import time
 
-STATE_VERSION = 2
+STATE_VERSION = 3
 
 
 def default_state() -> dict:
@@ -32,9 +32,11 @@ def default_state() -> dict:
         "titles": [],            # unlocked titles
         "active_title": "",
         # --- research and targets ---
-        "research": [],          # researched puzzle/modifier/blueprint ids
+        "research": [],          # one-time puzzle/modifier/blueprint ids
+        "research_ranks": {},    # repeatable research_id -> current rank
         "target_seed": 0,
         "scanned_targets": [],   # target keys whose modifier has been revealed
+        "scanned_modifiers": {}, # target key -> scanned modifier snapshot (None means unmodified)
         # --- crates and credit gokast ---
         "crate_pity": {},        # crate_id -> opens since an epic/legendary result
         "gokast": {"plays": 0, "jackpots": 0, "wagered": 0},
@@ -58,9 +60,36 @@ def default_state() -> dict:
 
 
 def migrate(state: dict) -> dict:
+    legacy_scanned_modifiers = "scanned_modifiers" not in state
     base = default_state()
     for k, v in base.items():
         state.setdefault(k, v)
+    if not isinstance(state.get("research"), list):
+        state["research"] = []
+    else:
+        state["research"] = list(dict.fromkeys(item for item in state["research"] if isinstance(item, str)))
+    if not isinstance(state.get("research_ranks"), dict):
+        state["research_ranks"] = {}
+    else:
+        clean_ranks = {}
+        for item_id, rank in state["research_ranks"].items():
+            if not isinstance(item_id, str):
+                continue
+            try:
+                clean_ranks[item_id] = max(0, int(rank))
+            except (TypeError, ValueError, OverflowError):
+                continue
+        state["research_ranks"] = clean_ranks
+    if legacy_scanned_modifiers:
+        # The engine snapshots the current modifier on the first board view.
+        state["scanned_modifiers"] = None
+    elif state.get("scanned_modifiers") is not None and not isinstance(state.get("scanned_modifiers"), dict):
+        state["scanned_modifiers"] = {}
+    elif isinstance(state.get("scanned_modifiers"), dict):
+        state["scanned_modifiers"] = {
+            key: modifier for key, modifier in state["scanned_modifiers"].items()
+            if isinstance(key, str) and (modifier is None or isinstance(modifier, str))
+        }
     if not isinstance(state.get("daily"), dict):
         state["daily"] = base["daily"]
     for k, v in base["daily"].items():
@@ -76,6 +105,8 @@ def migrate(state: dict) -> dict:
     state["version"] = STATE_VERSION
     state["log"] = state.get("log", [])[:50]
     state["scanned_targets"] = state.get("scanned_targets", [])[-200:]
+    if isinstance(state.get("scanned_modifiers"), dict):
+        state["scanned_modifiers"] = dict(list(state["scanned_modifiers"].items())[-200:])
     return state
 
 
