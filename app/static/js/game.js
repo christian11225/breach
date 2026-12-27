@@ -23,6 +23,15 @@ const TAB_NAMES = {
   operations: "📡 Ops", help: "❓ Help",
 };
 
+const PUZZLE_COLORS = {
+  code_crack: "#55aaff",
+  grid_breach: "#33ff66",
+  signal_sequence: "#ff6bcb",
+  circuit_route: "#ffcc55",
+  logic_lock: "#b18cff",
+  packet_path: "#ff8a50",
+};
+
 // ---------- helpers -------------------------------------------------------------
 
 async function api(path, method = "GET", body = null) {
@@ -772,6 +781,36 @@ function renderPuzzle() {
 
 // ---------- skills ----------------------------------------------------------------------
 
+function puzzleDot(ptype) {
+  const def = G.content && G.content.puzzle_types ? G.content.puzzle_types[ptype] : null;
+  if (!def) return "";
+  const name = def.name || ptype;
+  return '<span class="puzzle-dot" data-puzzle="' + esc(ptype) + '" style="--puzzle-color:' +
+    esc(PUZZLE_COLORS[ptype] || "#6a8a6a") + '" role="img" aria-label="' + esc(name) +
+    '" title="' + esc(name) + '"></span>';
+}
+
+function puzzleApplicability(puzzles, label) {
+  const available = G.content && G.content.puzzle_types ? Object.keys(G.content.puzzle_types) : [];
+  const types = available.filter(ptype => (puzzles || []).includes(ptype));
+  if (!types.length) return "";
+  return '<div class="puzzle-applicability" data-puzzles="' + esc(types.join(" ")) + '">' +
+    '<span class="small dim">' + esc(label || "Works on") + ':</span><span class="puzzle-dots">' +
+    types.map(puzzleDot).join("") + "</span></div>";
+}
+
+function renderPuzzleLegend(id) {
+  const container = $(id);
+  if (!container) return;
+  const types = G.content && G.content.puzzle_types ? Object.keys(G.content.puzzle_types) : [];
+  container.innerHTML = '<div class="small dim puzzle-legend-title">Puzzle colors — dots show where skills and items work:</div>' +
+    '<div class="puzzle-legend-items">' + types.map(ptype => {
+      const def = G.content.puzzle_types[ptype];
+      return '<div class="puzzle-legend-item" data-puzzle="' + esc(ptype) + '">' + puzzleDot(ptype) +
+        "<span>" + esc(def.icon) + " " + esc(def.name) + "</span></div>";
+    }).join("") + "</div>";
+}
+
 function isPuzzleUnlocked(ptype) {
   const def = G.content.puzzle_types[ptype];
   return !def.research || (G.state.research || []).includes(def.research);
@@ -782,19 +821,23 @@ function skillRow(id, skill) {
   const rank = (s.skills || {})[id] || 0;
   const maxed = rank >= skill.max_rank;
   const locked = s.resources.level < (skill.unlock_level || 1);
+  const labels = { scavenger: "Drops on", specialist: "Chosen puzzle", efficient: "Consumables on" };
   let pips = "";
   for (let i = 0; i < skill.max_rank; i++) pips += '<span class="skill-pip' + (i < rank ? " filled" : "") + '"></span>';
   let button;
   if (locked) button = actionButton("", "🔒 lv " + skill.unlock_level, {}, "small", true);
   else if (maxed) button = actionButton("", "MAX", {}, "small", true);
   else button = actionButton("skill", "Upgrade (1 SP)", { id }, "small primary", s.skill_points <= 0);
-  return '<div class="skill-row"><div class="sinfo"><div class="sname">' + esc(skill.icon) + " " + esc(skill.name) +
-    ' <span class="dim small">rank ' + rank + "/" + skill.max_rank + '</span></div><div class="sdesc">' + esc(skill.desc) +
-    '</div><div class="skill-pips">' + pips + "</div></div>" + button + "</div>";
+  return '<div class="skill-row" data-skill-id="' + esc(id) + '"><div class="sinfo"><div class="sname">' +
+    esc(skill.icon) + " " + esc(skill.name) + ' <span class="dim small">rank ' + rank + "/" + skill.max_rank +
+    '</span></div><div class="sdesc">' + esc(skill.desc) + "</div>" +
+    puzzleApplicability(skill.puzzles, labels[id] || "Works on") +
+    '<div class="skill-pips">' + pips + "</div></div>" + button + "</div>";
 }
 
 function renderSkills() {
   const s = G.state;
+  renderPuzzleLegend("skills-puzzle-legend");
   $("skills-sp").textContent = s.skill_points;
   const skills = G.content ? G.content.skills : {};
   $("skills-list").innerHTML = Object.keys(skills).map(id => skillRow(id, skills[id])).join("");
@@ -803,11 +846,13 @@ function renderSkills() {
     $("specialization-content").innerHTML = '<p class="dim">Unlock the Specialist skill to choose one puzzle type for a focused budget boost.</p>';
     return;
   }
-  let html = '<p>Specialist rank ' + rank + ". Current: <b>" + esc(s.specialization || "none") + "</b></p><div class=\"flex mt\">";
+  const currentDef = s.specialization ? G.content.puzzle_types[s.specialization] : null;
+  const current = currentDef ? puzzleDot(s.specialization) + " " + esc(currentDef.name) : esc(s.specialization || "none");
+  let html = '<p>Specialist rank ' + rank + ". Current: <b>" + current + "</b></p><div class=\"flex mt\">";
   Object.keys(G.content.puzzle_types).forEach(ptype => {
     if (!isPuzzleUnlocked(ptype)) return;
     const def = G.content.puzzle_types[ptype];
-    html += actionButton("specialize", esc(def.icon) + " " + esc(def.name), { type: ptype },
+    html += actionButton("specialize", puzzleDot(ptype) + " " + esc(def.icon) + " " + esc(def.name), { type: ptype },
       s.specialization === ptype ? "primary" : "small", false);
   });
   $("specialization-content").innerHTML = html + "</div>";
@@ -885,6 +930,8 @@ function oddsText(crate) {
 
 function renderShop() {
   const s = G.state;
+  renderPuzzleLegend("shop-puzzle-legend");
+  const puzzleTypes = G.content && G.content.puzzle_types ? Object.keys(G.content.puzzle_types) : [];
   const items = G.content ? G.content.consumables : {};
   $("shop-list").innerHTML = Object.keys(items).map(id => {
     const item = items[id];
@@ -892,9 +939,11 @@ function renderShop() {
     const owned = (s.consumables || {})[id] || 0;
     const buyDisabled = !unlocked || s.resources.credits < item.price;
     const craftDisabled = !unlocked || s.resources.credits < item.craft.credits || s.resources.data < item.craft.data;
-    return '<div class="card"><div class="row"><span class="title">' + esc(item.icon) + " " + esc(item.name) + "</span>" +
+    return '<div class="card" data-shop-item="' + esc(id) + '"><div class="row"><span class="title">' +
+      esc(item.icon) + " " + esc(item.name) + "</span>" +
       '<span class="tag amber">' + fmt(item.price) + " cr</span></div>" +
       '<div class="desc">' + esc(item.desc) + "</div>" +
+      puzzleApplicability(item.puzzles, "Works on") +
       (!unlocked ? '<div class="small red">Blueprint required in Research.</div>' : "") +
       '<div class="small dim">Owned: ' + owned + " · Craft: " + item.craft.credits + " cr + " + item.craft.data + " data</div>" +
       '<div class="row mt">' + actionButton("buy", "Buy", { item: id }, "small primary", buyDisabled) +
@@ -907,9 +956,11 @@ function renderShop() {
   let html = "";
   Object.keys(crates).forEach(id => {
     const crate = crates[id];
-    html += '<div class="card"><div class="row"><span class="title">' + esc(crate.icon) + " " + esc(crate.name) + "</span>" +
+    html += '<div class="card" data-crate-id="' + esc(id) + '"><div class="row"><span class="title">' +
+      esc(crate.icon) + " " + esc(crate.name) + "</span>" +
       '<span class="tag amber">' + crate.price + " ₿</span></div>" +
       '<div class="desc">' + esc(crate.desc) + "</div>" +
+      puzzleApplicability(puzzleTypes, "Possible rewards") +
       '<div class="small dim">Odds: ' + esc(oddsText(crate)) + "</div>" +
       '<div class="small dim">Pity: ' + (pity[id] || 0) + " / " + crate.pity + " opens</div>" +
       '<div class="row mt">' + actionButton("crate", "Open crate", { id }, "small primary", s.resources.crypto < crate.price) + "</div></div>";

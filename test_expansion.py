@@ -493,6 +493,23 @@ with TestClient(app) as c:
     check("target jump buttons and anchors are wired", 'actionButton("jump-target"' in js and 'id="target-group-' in js and 'action === "jump-target"' in js and "function jumpToTarget" in js and "scrollIntoView" in js)
     css = open("app/static/css/style.css").read()
     check("target jump nav has mobile layout and sticky offsets", "grid-template-columns: repeat(2, minmax(0, 1fr))" in css and ".target-jump-buttons button.btn" in css and "min-height: 44px" in css and "scroll-margin-top: 160px" in css and "@media (min-width: 700px)" in css and '$("available-targets").scrollIntoView' in js)
+    all_puzzles = list(content.PUZZLE_TYPES)
+    expected_skill_puzzles = {
+        "focus": [p for p, d in content.PUZZLE_TYPES.items() if "base_time" in d],
+        "logic": [p for p, d in content.PUZZLE_TYPES.items() if "base_turns" in d],
+        "intuition": all_puzzles,
+        "coolhead": [p for p, d in content.PUZZLE_TYPES.items() if "base_lives" in d],
+        "scanner": [p for p, d in content.PUZZLE_TYPES.items() if "base_scans" in d],
+        "replay": [p for p, d in content.PUZZLE_TYPES.items() if "base_replays" in d],
+        "scavenger": all_puzzles,
+        "specialist": all_puzzles,
+        "efficient": all_puzzles,
+    }
+    check("skill puzzle metadata matches budget mechanics", all(content.SKILLS[sid].get("puzzles") == puzzles for sid, puzzles in expected_skill_puzzles.items()))
+    check("consumable puzzle metadata is valid", all(item.get("puzzles") and set(item["puzzles"]).issubset(all_puzzles) for item in content.CONSUMABLES.values()))
+    check("puzzle legends are above skills and shop", target_html.index('id="skills-puzzle-legend"') < target_html.index('id="skills-list"') and target_html.index('id="shop-puzzle-legend"') < target_html.index('id="shop-list"'))
+    check("puzzle dots are wired on skills shop and crates", all(marker in js for marker in ("const PUZZLE_COLORS", "function puzzleDot", "function puzzleApplicability", "puzzleApplicability(skill.puzzles", "puzzleApplicability(item.puzzles", 'puzzleApplicability(puzzleTypes, "Possible rewards")', 'renderPuzzleLegend("skills-puzzle-legend")', 'renderPuzzleLegend("shop-puzzle-legend")')))
+    check("puzzle dot and legend styling is responsive", all(marker in css for marker in (".puzzle-legend-items", ".puzzle-dot", ".puzzle-applicability", "border-radius: 50%", "grid-template-columns: repeat(2, minmax(0, 1fr))")))
 
 print(f"\nPASSED: {passed} FAILED: {failed}")
 sys.exit(1 if failed else 0)
