@@ -93,3 +93,15 @@ def apply_hint(active: dict) -> dict:
     i = random.choice(candidates)
     revealed[i] = code[i]
     return {"ok": True, "message": f"Position {i + 1} is '{code[i]}'."}
+
+
+def apply_consumable(active: dict, item: dict) -> dict:
+    """Apply a Code Crack consumable to the active session."""
+    if active.get("status") != "active":
+        return {"ok": False, "error": "This puzzle is already over."}
+    if item.get("effect") != "turns":
+        return {"ok": False, "error": "That item does not work on Code Crack."}
+    amount = int(item.get("amount", 2))
+    active["turns_left"] = active.get("turns_left", 0) + amount
+    active["turns_max"] = active.get("turns_max", 0) + amount
+    return {"ok": True, "message": f"Added {amount} guesses."}

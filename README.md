@@ -1,39 +1,50 @@
 # Breach
 
-A browser **puzzle hacker game** — the experimental sibling of [Dark Echo](https://github.com/christian11225/dark-echo).
-Instead of turn-based combat, every target in Breach is a **real puzzle** you must solve
-before your budget (turns or seconds) runs out.
+A mobile-first browser **puzzle hacker game** — the experimental sibling of [Dark Echo](https://github.com/christian11225/dark-echo).
+Every target is a real puzzle with a limited budget. Solve puzzles to earn currencies, experience and rare loot; unlock harder targets as your own level and capabilities grow.
 
-## Core loop
+## Core rules
 
-1. **Pick a target** — each target is a puzzle at a certain level. Higher level = harder puzzle = better rewards.
-2. **Solve it** — your budget (guesses/seconds/hints) scales with *your* level, skills and gear.
-   Targets far above your level are intentionally near-impossible: level up and come back.
-3. **Get rewarded** — credits, data, XP, sometimes crypto, consumables or **rare permanent gear**.
+- **Target level sets difficulty.** Higher targets have larger or faster puzzles and better rewards.
+- **Player level sets budget.** Your own level, skills and equipped gear determine turns, seconds, lives, scans and replays. High targets are intentionally near-impossible at low levels.
+- **Consumables are single-use.** They provide hints, extra budget, replays, shields, undo and risk/reward effects.
+- **Permanent gear is rare.** It comes only from puzzle drops or crypto crates, never direct credit sales. Duplicates convert to data.
+- **Levels are infinite.** Every level grants a skill point; the XP curve grows gradually.
 
-## Puzzle types
+## Six puzzle types
 
-| Puzzle | Mechanic | Limit |
+| Puzzle | Skill tested | Budget |
 |---|---|---|
-| 🔐 Code Crack | Mastermind-style deduction: exact (right digit, right place) / partial (right digit, wrong place) feedback | Turns (guesses) |
-| 🔌 Grid Breach | Lights-Out: shut every port; clicking flips the cell + orthogonal neighbours | Seconds (timer) |
+| 🔐 Code Crack | Deduction with exact/partial feedback | Guesses |
+| 🔌 Grid Breach | Lights-Out logic under pressure | Seconds |
+| 📡 Signal Sequence | Simon-says memory | Lives and replays |
+| 🧭 Circuit Route | Spatial planning with rotating tiles | Moves |
+| 🧮 Logic Lock | Boolean reasoning with logic gates | Test attempts |
+| 🕸️ Packet Path | Risk assessment and safe routing | Moves and scans |
 
-## Progression rules (by design)
+The last four are unlocked through the Research Lab. Every puzzle supports hints and has been tested for solvability, input validation, win/loss handling and private-solution protection.
 
-- **Level gating:** puzzle difficulty scales with the *target* level; your budget scales with
-  your *own* level + skills + equipped gear. Low level = impossible high targets.
-- **Consumables are single-use** and the *only* thing the shop sells
-  (Hint Chip, Extra Turn, Time Extension). You start with zero.
-- **Permanent gear is never sold** — it drops rarely (6%, up to 12% for targets far above your
-  level) when solving puzzles. Equip it in the Gear tab.
-- **Skills** (Focus/Logic/Intuition) are bought with skill points, 1 per level-up. Levels are infinite.
+## Currencies
 
-## Accounts & security
+- **Credits:** buy consumables and pay the credit part of crafting.
+- **Data:** research puzzle types, modifiers and blueprints; craft items; reroll targets; scan modifiers; respec skills.
+- **Crypto:** buy loot crates. Crates have transparent odds, pity timers, weekly cosmetics and duplicate-to-data conversion.
 
-- Accounts are **invite-only**: an admin generates one-time invite links on the `/admin` page.
-- Optional TOTP 2FA at registration (default off), login rate limiting, Cloudflare Turnstile
-  on login/password-reset, PBKDF2 password hashing, per-user state locks.
-- Admin panel: invite management, user list, reset game/password/TOTP, delete users, SMTP settings.
+## Progression and operations
+
+- **Skills:** general budget skills plus Coolhead, Scanner, Muscle Memory, Scavenger, Specialist and Efficient. Specialist boosts one chosen puzzle type. Full respec is available for data.
+- **Modifiers:** Encrypted, No Hints, Unstable, Honeypot and Bonus Objective. Unknown modifier details can be scanned with data.
+- **Daily Challenge:** a fixed-seed puzzle for players at the same level, with score bonuses and a leaderboard.
+- **Mainframe:** a two-stage boss operation from level 5, with multiplied final rewards and one attempt per UTC day.
+- **Mastery:** 10/50/100 solves per puzzle type grant data, crypto and selectable titles. Crates can also unlock cosmetic terminal themes.
+
+## Accounts and security
+
+- Invite-only registration; first admin comes from `ADMIN_USERNAME` / `ADMIN_PASSWORD`.
+- Optional TOTP 2FA, login rate limiting, PBKDF2 password hashing and Cloudflare Turnstile.
+- Admin panel for invites, users, game/password/TOTP resets, deletion and SMTP settings.
+- Generated circuit/logic solutions and Packet Path honeypots are never included in public puzzle views. Signal Sequence playback data is intentionally public because the browser must show the sequence.
+- Per-user locks serialize state updates; rewards and puzzle settlement happen exactly once.
 
 ## Run locally
 
@@ -44,15 +55,19 @@ ADMIN_USERNAME=admin ADMIN_PASSWORD=changeme123 COOKIE_SECURE=0 \
   venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8097
 ```
 
-Then open http://localhost:8097 — the first admin is created from the env vars on first start.
+Open http://localhost:8097. The first admin is created from the environment on first start.
 
 ## Tests
 
 ```bash
-venv/bin/python test_breach.py   # standalone end-to-end API tests (83 checks)
+venv/bin/python test_breach.py                 # original end-to-end regression: 83 checks
+venv/bin/python test_expansion.py              # full expansion integration: 117 checks
+venv/bin/python test_puzzle_signal_logic.py    # Signal/Logic modules: 166 checks
+venv/bin/python test_puzzle_circuit_packet.py  # Circuit/Packet modules: 10 unittest cases
 ```
+
+The frontend is vanilla JS/CSS with no build step. Python and JavaScript syntax checks are run before deployment.
 
 ## Stack
 
-FastAPI + SQLite (plain sqlite3, WAL) + vanilla JS/CSS frontend. No build step, no ORM.
-MIT licensed.
+FastAPI + SQLite (plain sqlite3, WAL) + vanilla JS/CSS. No ORM and no frontend build step. MIT licensed.

@@ -184,7 +184,7 @@ function confirmResetGame(userId, username, level) {
   showModal(`
     <h2 class="red">// RESET GAME PROGRESS?</h2>
     <p class="small">Reset <b>${esc(username)}</b> (level ${level}) back to <b>level 1</b>?
-    All credits, data, scripts, skills, loot, achievements and progress are <b>wiped</b>.
+    All credits, data, crypto, research, skills, gear, crates and progress are <b>wiped</b>.
     The account itself (login, email, 2FA) is kept.</p>
     <p class="small amber">Are you sure?</p>
     <div class="form-error" id="modal-error"></div>

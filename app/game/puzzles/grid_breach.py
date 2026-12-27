@@ -153,3 +153,16 @@ def apply_hint(active: dict) -> dict:
     active["hint"] = [r, c]
     return {"ok": True, "message": f"Click row {r + 1}, column {c + 1}.",
             "hint": [r, c], "solution_length": len(solution)}
+
+
+def apply_consumable(active: dict, item: dict) -> dict:
+    """Apply a Grid Breach consumable to the active session."""
+    check_timeout(active)
+    if active.get("status") != "active":
+        return {"ok": False, "error": "This puzzle is already over."}
+    if item.get("effect") != "time":
+        return {"ok": False, "error": "That item does not work on Grid Breach."}
+    amount = int(item.get("amount", 15))
+    active["deadline"] = active.get("deadline", time.time()) + amount
+    active["time_max"] = active.get("time_max", 0) + amount
+    return {"ok": True, "message": f"Added {amount} seconds."}

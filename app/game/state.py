@@ -1,12 +1,12 @@
 """
 Breach — player state.
 A puzzle-combat game: levels, currencies, consumables (single-use), gear
-(permanent, rare) and skills. No turn-based AP/trace combat.
+(permanent, rare), skills, research, crates and special operations.
 """
 
 import time
 
-STATE_VERSION = 1
+STATE_VERSION = 2
 
 
 def default_state() -> dict:
@@ -23,20 +23,36 @@ def default_state() -> dict:
         "xp": 0,
         "skill_points": 0,
         "skills": {},            # skill_id -> rank
+        "specialization": "",   # puzzle type boosted by the Specialist skill
         # --- inventory ---
         "consumables": {},       # consumable_id -> count (single-use)
         "gear": [],              # permanent items (rare drops): {uid,id,name,...}
         "equipped": [],          # gear uids currently active
+        "cosmetics": [],         # unlocked cosmetic ids
+        "titles": [],            # unlocked titles
+        "active_title": "",
+        # --- research and targets ---
+        "research": [],          # researched puzzle/modifier/blueprint ids
+        "target_seed": 0,
+        "scanned_targets": [],   # target keys whose modifier has been revealed
+        # --- crates ---
+        "crate_pity": {},        # crate_id -> opens since an epic/legendary result
         # --- puzzle stats ---
         "breaches_won": 0,
         "breaches_lost": 0,
         "puzzles_solved": {},    # puzzle_type -> count solved
+        "mastery": [],           # unlocked mastery keys: puzzle_type:threshold
+        # --- special operations ---
+        "daily": {"date": "", "best_score": 0, "attempts": 0, "wins": 0},
+        "mainframe_last": "",   # UTC date of the last Mainframe attempt
+        "mainframe_wins": 0,
         # --- active puzzle session ---
-        "active": None,          # active puzzle session dict
+        "active": None,
         # --- misc ---
         "seen_hints": [],
         "log": [],
         "achievements": [],
+        "stats": {"crates_opened": 0, "daily_wins": 0},
     }
 
 
@@ -44,8 +60,17 @@ def migrate(state: dict) -> dict:
     base = default_state()
     for k, v in base.items():
         state.setdefault(k, v)
+    if not isinstance(state.get("daily"), dict):
+        state["daily"] = base["daily"]
+    for k, v in base["daily"].items():
+        state["daily"].setdefault(k, v)
+    if not isinstance(state.get("stats"), dict):
+        state["stats"] = base["stats"]
+    for k, v in base["stats"].items():
+        state["stats"].setdefault(k, v)
     state["version"] = STATE_VERSION
     state["log"] = state.get("log", [])[:50]
+    state["scanned_targets"] = state.get("scanned_targets", [])[-200:]
     return state
 
 

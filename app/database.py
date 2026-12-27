@@ -390,3 +390,15 @@ def save_game_state(user_id: int, state: dict):
         "ON CONFLICT(user_id) DO UPDATE SET state=excluded.state, updated_at=excluded.updated_at",
         (user_id, json.dumps(state), int(time.time())))
     conn.commit()
+
+
+def list_game_states() -> list[dict]:
+    """Return all parsed game states, used for the daily leaderboard."""
+    rows = _connect().execute("SELECT user_id, state FROM game_states").fetchall()
+    out = []
+    for row in rows:
+        try:
+            out.append({"user_id": row["user_id"], "state": json.loads(row["state"])})
+        except json.JSONDecodeError:
+            continue
+    return out

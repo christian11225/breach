@@ -189,22 +189,39 @@ def _clear_login_rate_limit(ip: str):
 
 def _settle(state: dict, payload: dict):
     """Grant rewards / record losses exactly once when a puzzle finishes."""
-    a = state.get("active")
-    if not a or a.get("rewarded"):
+    active = state.get("active")
+    if not active or active.get("rewarded"):
         return
-    if a.get("status") == "won":
-        a["rewarded"] = True
-        payload["reward"] = engine.reward_puzzle(state, a["type"], a["target_level"], random)
-    elif a.get("status") == "lost":
-        a["rewarded"] = True
-        engine.record_loss(state, a["type"], a["target_level"])
+    if active.get("status") == "won":
+        active["rewarded"] = True
+        mainframe = active.get("mainframe")
+        if mainframe and int(mainframe.get("stage", 1)) < len(mainframe.get("stages", [])):
+            result = engine.advance_mainframe(state, random)
+            if result.get("ok"):
+                payload["mainframe_stage"] = int(mainframe.get("stage", 1)) + 1
+                payload["view"] = result.get("view")
+                return
+            payload["error"] = result.get("error", "Could not start the next Mainframe stage.")
+            return
+        payload["reward"] = engine.reward_puzzle(state, active["type"], active["target_level"], random)
+        if active.get("daily"):
+            payload["daily"] = engine.record_daily(state, active)
+        if mainframe:
+            state["mainframe_wins"] = state.get("mainframe_wins", 0) + 1
+            payload["mainframe_complete"] = mainframe
+    elif active.get("status") == "lost":
+        active["rewarded"] = True
+        payload["loss"] = engine.record_loss(state, active["type"], active["target_level"])
         payload["lost"] = True
+        daily = active.get("daily")
+        if daily:
+            record = state.setdefault("daily", {})
+            if record.get("date") == daily.get("date"):
+                record["attempts"] = record.get("attempts", 0) + 1
 
 
 def with_state(user: dict, fn):
-    """Load state, run fn(state), settle puzzle results, save, return payload.
-    Serialised per user with a lock to avoid lost updates on concurrent requests.
-    Every payload includes a fresh full 'state' view for the frontend."""
+    """Load state, run fn(state), settle results, save and return a fresh state view."""
     user_id = user["id"]
     with db.get_user_lock(user_id):
         state = db.load_game_state(user_id)
@@ -215,6 +232,9 @@ def with_state(user: dict, fn):
         engine.tick_active(state)
         payload = fn(state) or {}
         _settle(state, payload)
+        mastery = engine.check_mastery(state)
+        if mastery:
+            payload["mastery_unlocked"] = mastery
         db.save_game_state(user_id, state)
         payload["state"] = public_state(state, user)
         return payload
@@ -226,27 +246,45 @@ def public_state(state: dict, user: dict) -> dict:
     active_view = None
     if active:
         active_view = get_puzzle(active["type"]).view(state)
+        if active_view:
+            for key in ("modifier", "reward_mult", "no_hints", "bonus", "daily", "mainframe", "rewarded"):
+                if key in active:
+                    active_view[key] = active[key]
     xp_need = st.xp_for_level(state["level"])
     return {
-        "user": {"username": user["username"], "is_admin": bool(user["is_admin"])},
+        "user": {"username": user["username"], "is_admin": bool(user["is_admin"]),
+                 "title": state.get("active_title", "")},
         "resources": {
-            "credits": int(state["credits"]),
-            "data": int(state["data"]),
-            "crypto": int(state.get("crypto", 0)),
-            "xp": state["xp"],
-            "xp_need": xp_need,
-            "level": state["level"],
+            "credits": int(state["credits"]), "data": int(state["data"]),
+            "crypto": int(state.get("crypto", 0)), "xp": state["xp"],
+            "xp_need": xp_need, "level": state["level"],
         },
         "skill_points": state.get("skill_points", 0),
         "skills": state.get("skills", {}),
+        "specialization": state.get("specialization", ""),
         "consumables": state.get("consumables", {}),
         "gear": state.get("gear", []),
         "equipped": state.get("equipped", []),
+        "research": state.get("research", []),
+        "scanned_targets": state.get("scanned_targets", []),
+        "cosmetics": state.get("cosmetics", []),
+        "titles": state.get("titles", []),
+        "active_title": state.get("active_title", ""),
+        "mastery": state.get("mastery", []),
+        "crate_pity": state.get("crate_pity", {}),
         "budgets": {pt: engine.budget(state, pt) for pt in content.PUZZLE_TYPES},
+        "reroll_cost": engine.reroll_cost(state),
+        "scan_cost": engine.scan_cost(state),
+        "respec_cost": engine.respec_cost(state),
+        "daily": _public_daily(state),
+        "mainframe": engine.mainframe_info(state),
         "stats": {
             "breaches_won": state.get("breaches_won", 0),
             "breaches_lost": state.get("breaches_lost", 0),
             "puzzles_solved": state.get("puzzles_solved", {}),
+            "crates_opened": state.get("stats", {}).get("crates_opened", 0),
+            "daily_wins": state.get("stats", {}).get("daily_wins", 0),
+            "mainframe_wins": state.get("mainframe_wins", 0),
         },
         "log": state.get("log", [])[:20],
         "active": active_view,
@@ -617,6 +655,12 @@ def api_content(user: dict = Depends(full_user)):
         "consumables": content.CONSUMABLES,
         "gear": content.GEAR,
         "skills": content.SKILLS,
+        "research": content.RESEARCH,
+        "modifiers": {mid: {"name": mod["name"], "icon": mod["icon"]}
+                      for mid, mod in content.MODIFIERS.items()},
+        "crates": content.CRATES,
+        "cosmetics": content.COSMETICS,
+        "mastery_tiers": content.MASTERY_TIERS,
         "max_target_ahead": MAX_TARGET_AHEAD,
     }
 
@@ -629,23 +673,13 @@ def api_targets(user: dict = Depends(full_user)):
 class PuzzleStartBody(BaseModel):
     type: str
     target_level: int
+    modifier_id: str = ""
 
 
 @app.post("/api/puzzle/start")
 def api_puzzle_start(body: PuzzleStartBody, user: dict = Depends(full_user)):
-    def fn(s):
-        if body.type not in content.PUZZLE_TYPES:
-            return {"ok": False, "error": "Unknown puzzle type."}
-        level = s.get("level", 1)
-        tl = body.target_level
-        if tl < 1 or tl > level + MAX_TARGET_AHEAD:
-            return {"ok": False, "error": f"Target level must be between 1 and {level + MAX_TARGET_AHEAD}."}
-        active = s.get("active")
-        if active and active.get("status") == "active":
-            return {"ok": False, "error": "Finish or abandon your current puzzle first."}
-        bud = engine.budget(s, body.type)
-        return get_puzzle(body.type).start(s, tl, bud, random)
-    return with_state(user, fn)
+    return with_state(user, lambda s: engine.start_puzzle(
+        s, body.type, body.target_level, random, modifier_id=body.modifier_id))
 
 
 @app.get("/api/puzzle")
@@ -683,6 +717,70 @@ def api_puzzle_click(body: ClickBody, user: dict = Depends(full_user)):
     return with_state(user, fn)
 
 
+class SignalBody(BaseModel):
+    value: int
+
+
+@app.post("/api/puzzle/signal")
+def api_puzzle_signal(body: SignalBody, user: dict = Depends(full_user)):
+    def fn(s):
+        active = s.get("active")
+        if not active or active["type"] != "signal_sequence":
+            return {"ok": False, "error": "No active Signal Sequence puzzle."}
+        return get_puzzle("signal_sequence").input(s, body.value, random)
+    return with_state(user, fn)
+
+
+@app.post("/api/puzzle/replay")
+def api_puzzle_replay(user: dict = Depends(full_user)):
+    def fn(s):
+        active = s.get("active")
+        if not active or active["type"] != "signal_sequence":
+            return {"ok": False, "error": "No active Signal Sequence puzzle."}
+        return get_puzzle("signal_sequence").replay(s)
+    return with_state(user, fn)
+
+
+@app.post("/api/puzzle/rotate")
+def api_puzzle_rotate(body: ClickBody, user: dict = Depends(full_user)):
+    def fn(s):
+        active = s.get("active")
+        if not active or active["type"] != "circuit_route":
+            return {"ok": False, "error": "No active Circuit Route puzzle."}
+        return get_puzzle("circuit_route").rotate(s, body.r, body.c, random)
+    return with_state(user, fn)
+
+
+class LogicBody(BaseModel):
+    gates: list[str]
+
+
+@app.post("/api/puzzle/logic")
+def api_puzzle_logic(body: LogicBody, user: dict = Depends(full_user)):
+    def fn(s):
+        active = s.get("active")
+        if not active or active["type"] != "logic_lock":
+            return {"ok": False, "error": "No active Logic Lock puzzle."}
+        return get_puzzle("logic_lock").submit(s, body.gates, random)
+    return with_state(user, fn)
+
+
+class PacketBody(BaseModel):
+    r: int
+    c: int
+    mode: str = "move"
+
+
+@app.post("/api/puzzle/packet")
+def api_puzzle_packet(body: PacketBody, user: dict = Depends(full_user)):
+    def fn(s):
+        active = s.get("active")
+        if not active or active["type"] != "packet_path":
+            return {"ok": False, "error": "No active Packet Path puzzle."}
+        return get_puzzle("packet_path").action(s, body.r, body.c, body.mode, random)
+    return with_state(user, fn)
+
+
 @app.post("/api/puzzle/hint")
 def api_puzzle_hint(user: dict = Depends(full_user)):
     return with_state(user, lambda s: engine.use_hint(s))
@@ -705,9 +803,45 @@ def api_shop_buy(body: BuyBody, user: dict = Depends(full_user)):
     return with_state(user, lambda s: engine.buy_consumable(s, body.item_id))
 
 
+@app.post("/api/shop/craft")
+def api_shop_craft(body: BuyBody, user: dict = Depends(full_user)):
+    return with_state(user, lambda s: engine.craft_consumable(s, body.item_id))
+
+
 @app.post("/api/consumable/use")
 def api_consumable_use(body: BuyBody, user: dict = Depends(full_user)):
-    return with_state(user, lambda s: engine.use_consumable(s, body.item_id))
+    return with_state(user, lambda s: engine.use_consumable(s, body.item_id, random))
+
+
+class ResearchBody(BaseModel):
+    item_id: str
+
+
+@app.get("/api/research")
+def api_research_view(user: dict = Depends(full_user)):
+    return with_state(user, lambda s: {"items": engine.research_view(s),
+                                       "respec_cost": engine.respec_cost(s),
+                                       "reroll_cost": engine.reroll_cost(s),
+                                       "scan_cost": engine.scan_cost(s)})
+
+
+@app.post("/api/research")
+def api_research_unlock(body: ResearchBody, user: dict = Depends(full_user)):
+    return with_state(user, lambda s: engine.research_item(s, body.item_id))
+
+
+@app.post("/api/targets/reroll")
+def api_targets_reroll(user: dict = Depends(full_user)):
+    return with_state(user, lambda s: engine.reroll_targets(s, random))
+
+
+class ScanBody(BaseModel):
+    key: str
+
+
+@app.post("/api/targets/scan")
+def api_targets_scan(body: ScanBody, user: dict = Depends(full_user)):
+    return with_state(user, lambda s: engine.scan_target(s, body.key))
 
 
 class SkillBody(BaseModel):
@@ -719,6 +853,20 @@ def api_skill_upgrade(body: SkillBody, user: dict = Depends(full_user)):
     return with_state(user, lambda s: engine.upgrade_skill(s, body.skill_id))
 
 
+class SpecializeBody(BaseModel):
+    puzzle_type: str
+
+
+@app.post("/api/skill/specialize")
+def api_skill_specialize(body: SpecializeBody, user: dict = Depends(full_user)):
+    return with_state(user, lambda s: engine.set_specialization(s, body.puzzle_type))
+
+
+@app.post("/api/skill/respec")
+def api_skill_respec(user: dict = Depends(full_user)):
+    return with_state(user, lambda s: engine.respec_skills(s))
+
+
 class GearBody(BaseModel):
     uid: str
 
@@ -726,6 +874,71 @@ class GearBody(BaseModel):
 @app.post("/api/gear/toggle")
 def api_gear_toggle(body: GearBody, user: dict = Depends(full_user)):
     return with_state(user, lambda s: engine.toggle_equip(s, body.uid))
+
+
+class CrateBody(BaseModel):
+    crate_id: str
+
+
+@app.get("/api/crates")
+def api_crates(user: dict = Depends(full_user)):
+    return with_state(user, lambda s: engine.crate_view(s))
+
+
+@app.post("/api/crates/open")
+def api_crate_open(body: CrateBody, user: dict = Depends(full_user)):
+    return with_state(user, lambda s: engine.open_crate(s, body.crate_id, random))
+
+
+class TitleBody(BaseModel):
+    title: str = ""
+
+
+@app.post("/api/title")
+def api_title(body: TitleBody, user: dict = Depends(full_user)):
+    return with_state(user, lambda s: engine.set_title(s, body.title))
+
+
+def _public_daily(state: dict) -> dict:
+    return {k: v for k, v in engine.daily_info(state).items() if k != "seed"}
+
+
+@app.get("/api/daily")
+def api_daily(user: dict = Depends(full_user)):
+    return with_state(user, lambda s: {"daily": _public_daily(s)})
+
+
+@app.post("/api/daily/start")
+def api_daily_start(user: dict = Depends(full_user)):
+    return with_state(user, lambda s: engine.start_daily(s))
+
+
+@app.get("/api/daily/leaderboard")
+def api_daily_leaderboard(user: dict = Depends(full_user)):
+    today = engine._utc_date()
+    rows = []
+    for entry in db.list_game_states():
+        state = entry["state"]
+        daily = state.get("daily", {})
+        if daily.get("date") != today or daily.get("best_score", 0) <= 0:
+            continue
+        player = db.get_user_by_id(entry["user_id"])
+        if not player:
+            continue
+        rows.append({"username": player["username"], "score": daily["best_score"],
+                     "level": state.get("level", 1), "title": state.get("active_title", "")})
+    rows.sort(key=lambda row: row["score"], reverse=True)
+    return {"date": today, "leaders": rows[:20]}
+
+
+@app.get("/api/mainframe")
+def api_mainframe(user: dict = Depends(full_user)):
+    return with_state(user, lambda s: {"mainframe": engine.mainframe_info(s)})
+
+
+@app.post("/api/mainframe/start")
+def api_mainframe_start(user: dict = Depends(full_user)):
+    return with_state(user, lambda s: engine.start_mainframe(s, random))
 
 
 # --- admin: users ---------------------------------------------------------------------

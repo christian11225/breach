@@ -5,17 +5,24 @@ const G = {
   state: null,
   content: null,
   targets: [],
+  researchItems: [],
+  crateInfo: null,
+  dailyLeaders: [],
   currentTab: "targets",
   gridEndAt: 0,
   gridTimer: null,
+  signalPlayedId: 0,
+  signalPlaying: false,
+  packetMode: "move",
 };
 
 const TAB_NAMES = {
   targets: "🎯 Targets", puzzle: "🧩 Puzzle", skills: "Skills",
-  gear: "🎒 Gear", shop: "🛒 Shop", help: "❓ Help",
+  research: "🔬 Research", gear: "🎒 Gear", shop: "🛒 Shop",
+  operations: "📡 Ops", help: "❓ Help",
 };
 
-// ---------- helpers -------------------------------------------------------------------------
+// ---------- helpers -------------------------------------------------------------
 
 async function api(path, method = "GET", body = null) {
   const opts = { method, headers: {} };
@@ -45,6 +52,15 @@ function fmt(n) {
   if (n >= 1e4) return (n / 1e3).toFixed(1) + "k";
   return n.toLocaleString("en-US");
 }
+function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+function dataAttrs(data) {
+  return Object.keys(data || {}).map(key =>
+    " data-" + key + "=\"" + esc(data[key]) + "\"").join("");
+}
+function actionButton(action, label, data, cls, disabled) {
+  return '<button class="btn ' + (cls || "small") + '" data-action="' + esc(action) + '"' +
+    dataAttrs(data) + (disabled ? " disabled" : "") + ">" + label + "</button>";
+}
 
 let toastTimer = null;
 function toast(msg, isError = false) {
@@ -54,20 +70,27 @@ function toast(msg, isError = false) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.add("hidden"), 3500);
 }
-
 function showModal(html) {
   $("modal-content").innerHTML = html;
   $("modal-backdrop").classList.remove("hidden");
 }
 function hideModal() { $("modal-backdrop").classList.add("hidden"); }
 
-/* Apply an action response: update state, show reward/loss, re-render. */
 function applyResult(data) {
-  if (data.ok === false) { toast(data.error || "Action failed.", true); return false; }
+  if (!data) return false;
   if (data.state) G.state = data.state;
-  if (data.reward) showRewardModal(data.reward);
-  else if (data.lost) toast("Puzzle failed. No reward this time.", true);
-  else if (data.message) toast(data.message);
+  if (data.ok === false || data.error) {
+    toast(data.error || "Action failed.", true);
+    render();
+    return false;
+  }
+  if (data.result) showCrateModal(data.result);
+  else if (data.reward || data.daily || data.mastery_unlocked) showRewardModal(data);
+  else if (data.lost) {
+    const lost = data.loss && data.loss.credits_lost ? " Lost " + data.loss.credits_lost + " credits." : "";
+    toast("Puzzle failed." + lost, true);
+  } else if (data.message) toast(data.message);
+  if (data.mainframe_stage) toast("Mainframe stage " + data.mainframe_stage + " started.");
   render();
   return true;
 }
@@ -76,27 +99,38 @@ async function runAction(path, body) {
   try {
     const data = await api(path, "POST", body || {});
     applyResult(data);
-  } catch (e) { toast(e.message, true); }
+    return data;
+  } catch (e) { toast(e.message, true); return null; }
 }
 
-// ---------- data loading --------------------------------------------------------------------
+// ---------- data loading ----------------------------------------------------------
 
 async function refreshState() {
   const data = await api("/api/state");
   G.state = data.state;
 }
-
 async function refreshTargets() {
   const data = await api("/api/targets");
   G.targets = data.targets || [];
   if (data.state) G.state = data.state;
 }
-
-async function refreshContent() {
-  G.content = await api("/api/content");
+async function refreshContent() { G.content = await api("/api/content"); }
+async function refreshResearch() {
+  const data = await api("/api/research");
+  G.researchItems = data.items || [];
+  if (data.state) G.state = data.state;
+}
+async function refreshCrates() {
+  const data = await api("/api/crates");
+  G.crateInfo = data;
+  if (data.state) G.state = data.state;
+}
+async function refreshDailyLeaderboard() {
+  const data = await api("/api/daily/leaderboard");
+  G.dailyLeaders = data.leaders || [];
 }
 
-// ---------- rendering: chrome ---------------------------------------------------------------
+// ---------- chrome ------------------------------------------------------------------
 
 function renderResbar() {
   const s = G.state;
@@ -110,30 +144,30 @@ function renderResbar() {
   $("xpbar-fill").style.width = Math.min(100, (r.xp / Math.max(1, r.xp_need)) * 100) + "%";
   $("res-sp").textContent = s.skill_points;
   $("whoami").textContent = s.user.username;
+  $("active-title").textContent = s.active_title ? "· " + s.active_title : "";
   $("admin-link").classList.toggle("hidden", !s.user.is_admin);
+  $("reroll-cost").textContent = s.reroll_cost;
+  document.querySelectorAll(".reroll-cost").forEach(el => { el.textContent = s.reroll_cost; });
+  if ($("scan-cost")) $("scan-cost").textContent = s.scan_cost;
+  if ($("respec-cost")) $("respec-cost").textContent = s.respec_cost;
 }
 
 function renderLog() {
   const s = G.state;
   if (!s) return;
-  const html = (s.log || []).map(entry => {
-    const cls = entry.kind === "success" ? "success"
-      : entry.kind === "fail" ? "danger"
-      : entry.kind === "market" ? "market" : "";
+  $("event-log").innerHTML = (s.log || []).map(entry => {
+    const cls = entry.kind === "success" ? "success" : entry.kind === "fail" ? "danger"
+      : entry.kind === "market" ? "market" : entry.kind === "research" ? "research"
+      : entry.kind === "achievement" ? "achievement" : "";
     const time = new Date(entry.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     return '<div class="' + cls + '"><span class="time">' + time + "</span>" + esc(entry.msg) + "</div>";
-  }).join("");
-  $("event-log").innerHTML = html || '<div class="dim">No activity yet.</div>';
+  }).join("") || '<div class="dim">No activity yet.</div>';
 }
 
 function renderPuzzleTabButton() {
-  const s = G.state;
-  const active = s && s.active;
-  const btn = $("tabbtn-puzzle");
-  btn.classList.toggle("hidden", !active);
-  const badge = $("puzzle-badge");
-  const showBadge = active && active.status === "active";
-  badge.classList.toggle("hidden", !showBadge);
+  const active = G.state && G.state.active;
+  $("tabbtn-puzzle").classList.toggle("hidden", !active);
+  $("puzzle-badge").classList.toggle("hidden", !(active && active.status === "active"));
   if (!active && G.currentTab === "puzzle") switchTab("targets");
 }
 
@@ -144,20 +178,34 @@ function renderOnboarding() {
   $("onboarding-panel").classList.toggle("hidden", !fresh);
 }
 
+function applyTheme() {
+  const s = G.state;
+  document.body.classList.remove("theme-amber", "theme-blue", "theme-violet");
+  if (!s) return;
+  const themes = (s.cosmetics || []).filter(id => id.indexOf("theme_") === 0);
+  if (themes.length) {
+    const latest = themes[themes.length - 1].replace("_", "-");
+    document.body.classList.add(latest);
+  }
+}
+
 function render() {
   if (!G.state) return;
   renderResbar();
   renderLog();
   renderPuzzleTabButton();
   renderOnboarding();
+  applyTheme();
   if (G.currentTab === "targets") renderTargets();
   if (G.currentTab === "puzzle") renderPuzzle();
   if (G.currentTab === "skills") renderSkills();
+  if (G.currentTab === "research") renderResearch();
   if (G.currentTab === "gear") renderGear();
   if (G.currentTab === "shop") renderShop();
+  if (G.currentTab === "operations") renderOperations();
 }
 
-// ---------- targets -------------------------------------------------------------------------
+// ---------- targets ------------------------------------------------------------------
 
 function riskTag(risk) {
   if (risk === "low") return '<span class="tag green">manageable</span>';
@@ -167,104 +215,146 @@ function riskTag(risk) {
 
 function difficultyText(t) {
   const d = t.difficulty || {};
-  if (t.type === "code_crack") {
-    return d.digits + " digits · " + d.symbols + " possible symbols (0–" + (d.symbols - 1) + ")";
-  }
-  if (t.type === "grid_breach") {
-    return d.size + "×" + d.size + " grid · " + d.scramble + " scramble moves";
-  }
+  if (t.type === "code_crack") return d.digits + " digits · symbols 0–" + (d.symbols - 1);
+  if (t.type === "grid_breach") return d.size + "×" + d.size + " grid · " + d.scramble + " scrambles";
+  if (t.type === "signal_sequence") return d.length + " signals · " + d.speed_ms + " ms each";
+  if (t.type === "circuit_route") return d.size + "×" + d.size + " tiles · " + d.scramble + " scrambles";
+  if (t.type === "logic_lock") return d.gates + " gates · " + d.inputs + " inputs · " + d.options + " gate options";
+  if (t.type === "packet_path") return d.size + "×" + d.size + " nodes · " + d.honeypots + " honeypots";
   return "";
 }
 
 function budgetText(t) {
   const b = t.budget || {};
-  if (t.limit === "turns") {
-    return "Your budget: " + b.turns + " turns" + (b.hints ? " · " + b.hints + " free hint(s)" : "");
+  let text = "";
+  if (t.limit === "turns") text = b.turns + " turns";
+  else if (t.limit === "time") text = b.time + " seconds";
+  else if (t.limit === "lives") text = b.lives + " lives · " + b.replays + " replays";
+  if (t.type === "packet_path") text += " · " + b.scans + " scans";
+  if (b.hints) text += " · " + b.hints + " free hints";
+  return "Your budget: " + text;
+}
+
+function modifierHtml(t) {
+  const mod = t.modifier;
+  if (!mod) return "";
+  let html = '<div class="modifier-box"><span class="amber">' + esc(mod.icon) + " " + esc(mod.name) + "</span>" +
+    '<div class="small dim">' + esc(mod.desc) + "</div>";
+  if (mod.reward_mult) html += '<div class="small green">Reward ×' + mod.reward_mult + "</div>";
+  if (!mod.scanned) {
+    html += actionButton("scan", "🔎 Scan modifier (" + G.state.scan_cost + " data)",
+      { key: t.key }, "small", G.state.resources.data < G.state.scan_cost);
   }
-  return "Your budget: " + b.time + " seconds" + (b.hints ? " · " + b.hints + " free hint(s)" : "");
+  return html + "</div>";
 }
 
 function targetCard(t) {
   const level = G.state.resources.level;
   const ahead = t.target_level - level;
-  const aheadText = ahead > 0 ? " (+" + ahead + " above you)" : (ahead < 0 ? " (" + (-ahead) + " below you)" : " (your level)");
-  const html =
-    '<div class="card">' +
-      '<div class="row">' +
-        '<span class="title">' + esc(t.icon) + " " + esc(t.name) + " · lv " + t.target_level + "</span>" +
-        riskTag(t.risk) +
-      "</div>" +
-      '<div class="desc">' + esc(t.desc) + "</div>" +
-      '<div class="small dim">Puzzle: ' + esc(difficultyText(t)) + "</div>" +
-      '<div class="small dim">' + esc(budgetText(t)) + "</div>" +
-      '<div class="small dim">Target level' + esc(aheadText) + " — higher targets pay better.</div>" +
-      '<div class="row mt">' +
-        '<button class="btn primary" onclick="startPuzzle(\'' + t.type + "\"," + t.target_level + ')">▶ Start</button>' +
-      "</div>" +
-    "</div>";
-  return html;
+  const aheadText = ahead > 0 ? " (+" + ahead + ")" : ahead < 0 ? " (" + (-ahead) + ")" : " (your level)";
+  let html = '<div class="card' + (t.locked ? " locked" : "") + '">' +
+    '<div class="row"><span class="title">' + esc(t.icon) + " " + esc(t.name) + " · lv " + t.target_level + "</span>" +
+    (t.locked ? '<span class="tag amber">locked</span>' : riskTag(t.risk)) + "</div>" +
+    '<div class="desc">' + esc(t.desc) + "</div>" +
+    '<div class="small dim">Puzzle: ' + esc(difficultyText(t)) + "</div>" +
+    '<div class="small dim">' + esc(budgetText(t)) + "</div>" +
+    '<div class="small dim">Target level' + esc(aheadText) + "</div>";
+  if (t.locked && t.research) {
+    html += '<div class="small amber mt">Research: ' + esc(t.research.name) + " · level " + t.research.level +
+      " · " + fmt(t.research.data) + " data</div>" +
+      actionButton("go-research", "🔬 Open Research", {}, "small mt");
+  } else {
+    html += modifierHtml(t);
+    html += '<div class="row mt">' + actionButton("start", "▶ Start", {
+      type: t.type, level: t.target_level, modifier: t.modifier_id || "",
+    }, "primary", t.locked) + "</div>";
+  }
+  return html + "</div>";
 }
 
 function renderTargets() {
   if (!G.state) return;
   const container = $("targets-list");
   if (!G.targets.length) { container.innerHTML = '<p class="dim">Loading targets…</p>'; return; }
-  // group by puzzle type, preserving content order
   const types = Object.keys(G.content ? G.content.puzzle_types : {});
   const groups = {};
   G.targets.forEach(t => { (groups[t.type] = groups[t.type] || []).push(t); });
-  const html = types.map(type => {
+  container.innerHTML = types.map(type => {
     const list = groups[type] || [];
     if (!list.length) return "";
-    const cards = list.map(targetCard).join("");
-    return '<h3 style="margin:14px 0 8px;color:var(--blue);font-size:0.9rem">' +
-      esc(list[0].icon) + " " + esc(list[0].name) + "</h3>" + cards;
+    return '<h3 class="target-group">' + esc(list[0].icon) + " " + esc(list[0].name) + "</h3>" +
+      list.map(targetCard).join("");
   }).join("");
-  container.innerHTML = html;
 }
 
-async function startPuzzle(type, targetLevel) {
+async function startPuzzle(type, targetLevel, modifierId) {
   try {
-    const data = await api("/api/puzzle/start", "POST", { type, target_level: targetLevel });
+    const data = await api("/api/puzzle/start", "POST", {
+      type, target_level: targetLevel, modifier_id: modifierId || "",
+    });
     if (data.ok === false) { toast(data.error || "Cannot start.", true); return; }
     if (data.state) G.state = data.state;
+    G.signalPlayedId = 0;
+    G.signalPlaying = false;
     switchTab("puzzle");
     render();
   } catch (e) { toast(e.message, true); }
 }
 
-// ---------- puzzle: shared ------------------------------------------------------------------
-
-function consumableButton(itemId, label) {
-  const count = (G.state.consumables || {})[itemId] || 0;
-  const disabled = count <= 0 ? " disabled" : "";
-  return '<button class="btn small"' + disabled + ' onclick="useConsumable(\'' + itemId + ')">' +
-    esc(label) + " (" + count + ")</button>";
+async function rerollBoard() {
+  try {
+    const data = await api("/api/targets/reroll", "POST", {});
+    if (data.targets) G.targets = data.targets;
+    applyResult(data);
+  } catch (e) { toast(e.message, true); }
 }
 
-function hintButton() {
-  const a = G.state.active;
+async function scanTarget(key) {
+  try {
+    const data = await api("/api/targets/scan", "POST", { key });
+    if (data.target) {
+      G.targets = G.targets.map(t => t.key === key ? data.target : t);
+    }
+    applyResult(data);
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------- shared puzzle UI ---------------------------------------------------------
+
+function consumableButton(itemId, label, extraDisabled) {
+  const count = (G.state.consumables || {})[itemId] || 0;
+  return actionButton("consumable", esc(label) + " (" + count + ")", { item: itemId }, "small",
+    count <= 0 || extraDisabled);
+}
+
+function hintButton(extraDisabled) {
+  const active = G.state.active;
   const chips = (G.state.consumables || {}).hint || 0;
-  const free = a ? (a.hints_left || 0) : 0;
+  const free = active ? (active.hints_left || 0) : 0;
   const total = free + chips;
-  const disabled = total <= 0 ? " disabled" : "";
-  return '<button class="btn small"' + disabled + ' onclick="useHint()">💡 Hint (' + total + ")</button>";
+  return actionButton("hint", "💡 Hint (" + total + ")", {}, "small", total <= 0 || extraDisabled);
+}
+
+function puzzleHeader(a) {
+  let html = '<div class="small dim mb">Target level ' + a.target_level;
+  if (a.modifier) html += " · Modifier: <span class=\"amber\">" + esc(a.modifier) + "</span>";
+  if (a.reward_mult && a.reward_mult !== 1) html += " · Reward ×" + a.reward_mult;
+  if (a.mainframe) html += " · <span class=\"red\">Mainframe stage " + a.mainframe.stage + "/2</span>";
+  if (a.daily) html += " · <span class=\"blue\">Daily Challenge</span>";
+  return html + "</div>";
 }
 
 function puzzleEndPanel(a) {
   const won = a.status === "won";
   let html = '<div class="pg-goal" style="border-color:' + (won ? "var(--green)" : "var(--red)") + '">';
   html += won ? '<span class="green" style="font-size:1.2rem">✓ PUZZLE SOLVED</span>'
-               : '<span class="red" style="font-size:1.2rem">✗ PUZZLE FAILED</span>';
+              : '<span class="red" style="font-size:1.2rem">✗ PUZZLE FAILED</span>';
   if (!won && a.revealed_code) {
-    html += '<div class="mt">The code was: <span class="blue" style="font-size:1.2rem;letter-spacing:6px">' +
+    html += '<div class="mt">The code was: <span class="blue" style="letter-spacing:6px">' +
       esc(a.revealed_code.join(" ")) + "</span></div>";
   }
-  if (!won && a.type === "grid_breach") {
-    html += '<div class="mt small dim">The timer ran out (or the grid was left unfinished).</div>';
-  }
   html += "</div>";
-  html += '<button class="btn primary block mt" onclick="closePuzzle()">Continue</button>';
+  html += actionButton("close-puzzle", "Continue", {}, "primary block mt");
   return html;
 }
 
@@ -278,13 +368,10 @@ async function closePuzzle() {
   } catch (e) { toast(e.message, true); }
 }
 
-async function abandonPuzzle() {
-  showModal(
-    "<h2>// ABANDON PUZZLE?</h2>" +
-    '<p class="small">You will forfeit this attempt and get <b>no reward</b>.</p>' +
-    '<div class="flex mt"><button class="btn danger" onclick="confirmAbandon()">Abandon</button>' +
-    '<button class="btn" onclick="hideModal()">Keep playing</button></div>'
-  );
+function abandonPuzzle() {
+  showModal("<h2>// ABANDON PUZZLE?</h2><p class=\"small\">You forfeit this attempt and get no reward.</p>" +
+    '<div class="flex mt">' + actionButton("confirm-abandon", "Abandon", {}, "danger") +
+    actionButton("close-modal", "Keep playing", {}, "") + "</div>");
 }
 
 async function confirmAbandon() {
@@ -303,123 +390,89 @@ async function useHint() {
     render();
   } catch (e) { toast(e.message, true); }
 }
+async function useConsumable(itemId) { await runAction("/api/consumable/use", { item_id: itemId }); }
 
-async function useConsumable(itemId) {
-  await runAction("/api/consumable/use", { item_id: itemId });
-}
-
-// ---------- puzzle: code crack --------------------------------------------------------------
+// ---------- Code Crack ---------------------------------------------------------------
 
 function ccHistoryRow(h, idx) {
   return "<tr><td data-label=\"#\">" + (idx + 1) + "</td>" +
-    '<td data-label="Guess" style="letter-spacing:4px" class="blue">' + esc(h.guess.join(" ")) + "</td>" +
+    '<td data-label="Guess" class="blue" style="letter-spacing:4px">' + esc(h.guess.join(" ")) + "</td>" +
     '<td data-label="Exact"><span class="green">' + h.exact + "</span></td>" +
     '<td data-label="Partial"><span class="amber">' + h.partial + "</span></td></tr>";
 }
 
 function renderCodeCrack(a) {
-  let html = "";
   if (a.status !== "active") return puzzleEndPanel(a);
-
-  html += '<div class="flex mb" style="justify-content:space-between">' +
-    '<span>Turns left: <span class="' + (a.turns_left <= 1 ? "red" : "green") + '" style="font-size:1.1rem">' + a.turns_left + "</span> / " + a.turns_max + "</span>" +
-    '<span class="dim small">Target lv ' + a.target_level + "</span></div>";
-
-  // revealed digits from hints
+  let html = puzzleHeader(a);
+  html += '<div class="flex mb" style="justify-content:space-between"><span>Turns left: <span class="' +
+    (a.turns_left <= 1 ? "red" : "green") + '" style="font-size:1.1rem">' + a.turns_left + "</span> / " +
+    a.turns_max + "</span></div>";
   const revealed = a.revealed || [];
   if (revealed.some(d => d !== null)) {
-    const cells = revealed.map((d, i) =>
-      '<span class="cc-known">' + (d === null ? "?" : esc(d)) + "</span>").join("");
-    html += '<div class="mb"><div class="small dim mb">Known positions (from hints):</div>' +
-      '<div class="cc-known-row">' + cells + "</div></div>";
+    html += '<div class="mb"><div class="small dim mb">Known positions:</div><div class="cc-known-row">' +
+      revealed.map(d => '<span class="cc-known">' + (d === null ? "?" : esc(d)) + "</span>").join("") +
+      "</div></div>";
   }
-
-  html += '<label for="cc-input">Your guess — ' + a.digits + " digits, each 0–" + (a.symbols - 1) + "</label>";
-  html += '<input id="cc-input" inputmode="numeric" autocomplete="off" placeholder="' +
-    "e.g. " + "0".repeat(a.digits) + '" maxlength="' + (a.digits * 2) + '">';
-  html += '<button class="btn primary block mt" onclick="submitGuess()">⌕ Submit guess</button>';
-  html += '<div class="form-error" id="cc-error"></div>';
-
-  html += '<div class="flex mt" style="gap:6px">' + hintButton() +
-    consumableButton("extra_turn", "🔁 Extra Turn") + "</div>";
-
+  html += '<label for="cc-input">Your guess — ' + a.digits + " digits, each 0–" + (a.symbols - 1) + "</label>" +
+    '<input id="cc-input" inputmode="numeric" autocomplete="off" placeholder="' + "0".repeat(a.digits) +
+    '" maxlength="' + (a.digits * 2) + '">' +
+    actionButton("guess", "⌕ Submit guess", {}, "primary block mt") +
+    '<div class="form-error" id="cc-error"></div>' +
+    '<div class="flex mt" style="gap:6px">' + hintButton(false) + consumableButton("extra_turn", "🔁 Extra Turn", false) +
+    consumableButton("overclock", "🧨 Overclock", false) + "</div>";
   if (a.history && a.history.length) {
-    const rows = a.history.map(ccHistoryRow).join("");
-    html += '<div class="mt"><div class="small dim mb">Previous guesses — <span class="green">exact</span> = right digit right place, <span class="amber">partial</span> = right digit wrong place:</div>' +
-      '<div style="overflow-x:auto"><table class="admin"><thead><tr><th>#</th><th>Guess</th><th>Exact</th><th>Partial</th></tr></thead>' +
-      "<tbody>" + rows + "</tbody></table></div></div>";
+    html += '<div class="mt"><div class="small dim mb">Previous guesses — <span class="green">exact</span> = right place, <span class="amber">partial</span> = wrong place:</div>' +
+      '<div style="overflow-x:auto"><table class="admin"><thead><tr><th>#</th><th>Guess</th><th>Exact</th><th>Partial</th></tr></thead><tbody>' +
+      a.history.map(ccHistoryRow).join("") + "</tbody></table></div></div>";
   }
-  html += '<button class="btn small danger mt" onclick="abandonPuzzle()">Abandon</button>';
+  html += '<div class="center mt">' + actionButton("abandon", "Abandon", {}, "small danger") + "</div>";
   return html;
 }
 
 async function submitGuess() {
   const a = G.state.active;
   if (!a || a.type !== "code_crack") return;
-  const raw = $("cc-input").value.replace(/[^0-9]/g, "");
-  const digits = raw.split("");
+  const digits = $("cc-input").value.replace(/[^0-9]/g, "").split("");
   const err = $("cc-error");
-  if (digits.length !== a.digits) {
-    err.textContent = "Enter exactly " + a.digits + " digits.";
-    return;
-  }
+  if (digits.length !== a.digits) { err.textContent = "Enter exactly " + a.digits + " digits."; return; }
   if (digits.some(d => Number(d) > a.symbols - 1)) {
-    err.textContent = "Only digits 0–" + (a.symbols - 1) + " are valid in this puzzle.";
-    return;
+    err.textContent = "Only digits 0–" + (a.symbols - 1) + " are valid."; return;
   }
   err.textContent = "";
-  try {
-    const data = await api("/api/puzzle/guess", "POST", { guess: digits });
-    applyResult(data);
-  } catch (e) { toast(e.message, true); }
+  await runAction("/api/puzzle/guess", { guess: digits });
 }
 
-// ---------- puzzle: grid breach -------------------------------------------------------------
+// ---------- Grid Breach ---------------------------------------------------------------
 
 function renderGridBreach(a) {
-  if (a.status !== "active") {
-    stopGridTimer();
-    return puzzleEndPanel(a);
-  }
-  let html = "";
-  html += '<div class="meter trace"><div class="meter-label"><span>Time left</span>' +
-    '<span id="gb-time" class="amber">' + a.time_left.toFixed(1) + "s</span></div>" +
-    '<div class="bar"><div id="gb-timebar" style="width:' +
-    Math.min(100, (a.time_left / Math.max(1, a.time_max)) * 100) + '%"></div></div></div>';
-
-  html += '<div class="pg-goal">Shut <b>every</b> port (make all cells green).<br>' +
-    '<span class="small dim">Clicking flips that cell + its direct neighbours. Moves so far: <span id="gb-moves">' + a.moves + "</span></span></div>";
-
+  if (a.status !== "active") { stopGridTimer(); return puzzleEndPanel(a); }
+  let html = puzzleHeader(a);
+  html += '<div class="meter trace"><div class="meter-label"><span>Time left</span><span id="gb-time" class="amber">' +
+    a.time_left.toFixed(1) + 's</span></div><div class="bar"><div id="gb-timebar" style="width:' +
+    Math.min(100, (a.time_left / Math.max(1, a.time_max)) * 100) + '%"></div></div></div>' +
+    '<div class="pg-goal">Shut <b>every</b> port (make all cells green).<br><span class="small dim">Clicking flips that cell + neighbours. Moves: ' +
+    a.moves + "</span></div>";
   const n = a.size;
   const cells = [];
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
       const open = a.grid[r][c] === 1;
       const isHint = a.hint && a.hint[0] === r && a.hint[1] === c;
-      let cls = "pg-cell " + (open ? "open" : "shut");
-      if (isHint) cls += " hint";
-      cells.push('<button class="' + cls + '" onclick="cellClick(' + r + "," + c + ')" aria-label="row ' + (r + 1) + " column " + (c + 1) + '">' +
+      let cls = "pg-cell " + (open ? "open" : "shut") + (isHint ? " hint" : "");
+      cells.push('<button class="' + cls + '" data-action="cell" data-r="' + r + '" data-c="' + c + '">' +
         (open ? "●" : "○") + (isHint ? '<span class="pg-hint-dot"></span>' : "") + "</button>");
     }
   }
-  html += '<div class="pg-grid" style="grid-template-columns:repeat(' + n + ',1fr)">' + cells.join("") + "</div>";
-
-  html += '<div class="flex" style="gap:6px;justify-content:center">' + hintButton() +
-    consumableButton("extra_time", "⏱️ +15s") + "</div>";
-  html += '<button class="btn small danger mt" onclick="abandonPuzzle()" style="display:block;margin-left:auto;margin-right:auto">Abandon</button>';
-
-  // anchor the local countdown to the server-provided time_left
+  html += '<div class="pg-grid" style="grid-template-columns:repeat(' + n + ',1fr)">' + cells.join("") + "</div>" +
+    '<div class="flex" style="gap:6px;justify-content:center">' + hintButton(false) +
+    consumableButton("extra_time", "⏱️ +15s", false) + consumableButton("overclock", "🧨 Overclock", false) + "</div>" +
+    '<div class="center mt">' + actionButton("abandon", "Abandon", {}, "small danger") + "</div>";
   G.gridEndAt = Date.now() + a.time_left * 1000;
   startGridTimer();
   return html;
 }
 
-async function cellClick(r, c) {
-  try {
-    const data = await api("/api/puzzle/click", "POST", { r, c });
-    applyResult(data);
-  } catch (e) { toast(e.message, true); }
-}
+async function cellClick(r, c) { await runAction("/api/puzzle/click", { r, c }); }
 
 function startGridTimer() {
   if (G.gridTimer) return;
@@ -440,12 +493,191 @@ function startGridTimer() {
     }
   }, 100);
 }
+function stopGridTimer() { if (G.gridTimer) { clearInterval(G.gridTimer); G.gridTimer = null; } }
 
-function stopGridTimer() {
-  if (G.gridTimer) { clearInterval(G.gridTimer); G.gridTimer = null; }
+// ---------- Signal Sequence -----------------------------------------------------------
+
+function renderSignalSequence(a) {
+  if (a.status !== "active") return puzzleEndPanel(a);
+  const disabled = G.signalPlaying;
+  let html = puzzleHeader(a) +
+    '<div class="flex mb" style="justify-content:space-between"><span>Lives: <span class="red">' + a.lives_left +
+    "</span> / " + a.lives_max + "</span><span>Signal: <span class=\"green\">" + a.position + " / " +
+    a.sequence.length + "</span></span></div>" +
+    '<div id="signal-display" class="signal-display">Watch the sequence…</div>' +
+    '<div class="signal-grid">';
+  for (let i = 0; i < a.colors; i++) {
+    html += '<button class="signal-btn signal-color-' + i + (a.hint === i ? " hint" : "") +
+      '" data-action="signal" data-value="' + i + '"' + (disabled ? " disabled" : "") + ">" + (i + 1) + "</button>";
+  }
+  html += "</div>";
+  if (a.hint !== null && a.hint !== undefined) {
+    html += '<p class="center amber small">Hint: next signal is color ' + (a.hint + 1) + ".</p>";
+  }
+  html += '<div class="flex mt" style="justify-content:center;gap:6px">' +
+    actionButton("replay", "🔂 Replay (" + a.replays_left + ")", {}, "small", disabled || a.replays_left <= 0) +
+    hintButton(disabled) + consumableButton("replay", "🔂 Replay Chip", disabled) +
+    consumableButton("extra_life", "❤️ Extra Life", disabled) +
+    consumableButton("slow_motion", "🐢 Slow", disabled) + consumableButton("overclock", "🧨 Overclock", disabled) +
+    "</div>" + '<div class="center mt">' + actionButton("abandon", "Abandon", {}, "small danger") + "</div>";
+  return html;
 }
 
-// ---------- puzzle dispatcher ---------------------------------------------------------------
+function maybePlaySignal(a) {
+  if (!a || a.type !== "signal_sequence" || a.status !== "active") return;
+  if (G.signalPlaying || G.signalPlayedId === a.playback_id) return;
+  G.signalPlayedId = a.playback_id;
+  playSignalSequence(a);
+}
+
+async function playSignalSequence(a) {
+  const playbackId = a.playback_id;
+  G.signalPlaying = true;
+  renderPuzzle();
+  for (let i = 0; i < a.sequence.length; i++) {
+    const current = G.state && G.state.active;
+    if (!current || current.playback_id !== playbackId || current.status !== "active") {
+      G.signalPlaying = false;
+      return;
+    }
+    await sleep(Math.max(120, a.speed_ms * 0.55));
+    const display = $("signal-display");
+    if (display) {
+      display.className = "signal-display active signal-color-" + a.sequence[i];
+      display.textContent = "● SIGNAL " + (i + 1);
+    }
+    await sleep(Math.max(100, a.speed_ms * 0.45));
+    const clear = $("signal-display");
+    if (clear) { clear.className = "signal-display"; clear.textContent = "…"; }
+  }
+  G.signalPlaying = false;
+  if (G.currentTab === "puzzle") renderPuzzle();
+}
+
+async function signalInput(value) {
+  if (G.signalPlaying) { toast("Watch the playback first.", true); return; }
+  await runAction("/api/puzzle/signal", { value });
+}
+
+// ---------- Circuit Route -------------------------------------------------------------
+
+const CIRCUIT_SYMBOLS = ["·", "╵", "╶", "└", "╷", "│", "┌", "├", "╴", "┘", "─", "┴", "┐", "┤", "┬", "┼"];
+
+function renderCircuitRoute(a) {
+  if (a.status !== "active") return puzzleEndPanel(a);
+  let html = puzzleHeader(a) + '<div class="mb">Moves left: <span class="green" style="font-size:1.1rem">' +
+    a.turns_left + "</span> / " + a.turns_max + "</div>" +
+    '<div class="pg-goal">Connect <span class="green">SOURCE</span> (top-left) to <span class="amber">SINK</span> (bottom-right).<br>' +
+    '<span class="small dim">Click a tile to rotate it clockwise. Connections must match on both sides.</span></div>';
+  const n = a.size;
+  const cells = [];
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      const isHint = a.hint && a.hint[0] === r && a.hint[1] === c;
+      let cls = "circuit-cell" + (isHint ? " hint" : "");
+      if (r === 0 && c === 0) cls += " source";
+      if (r === n - 1 && c === n - 1) cls += " sink";
+      cells.push('<button class="' + cls + '" data-action="rotate" data-r="' + r + '" data-c="' + c + '">' +
+        CIRCUIT_SYMBOLS[a.grid[r][c]] + "</button>");
+    }
+  }
+  html += '<div class="circuit-grid" style="grid-template-columns:repeat(' + n + ',1fr)">' + cells.join("") + "</div>" +
+    '<div class="flex mt" style="justify-content:center;gap:6px">' + hintButton(false) +
+    consumableButton("undo", "↩️ Undo", false) + consumableButton("extra_turn", "🔁 +2 Moves", false) +
+    consumableButton("overclock", "🧨 Overclock", false) + "</div>" +
+    '<div class="center mt">' + actionButton("abandon", "Abandon", {}, "small danger") + "</div>";
+  return html;
+}
+
+async function rotateTile(r, c) { await runAction("/api/puzzle/rotate", { r, c }); }
+
+// ---------- Logic Lock -----------------------------------------------------------------
+
+function renderLogicLock(a) {
+  if (a.status !== "active") return puzzleEndPanel(a);
+  let html = puzzleHeader(a) + '<div class="mb">Attempts left: <span class="green" style="font-size:1.1rem">' +
+    a.turns_left + "</span> / " + a.turns_max + "</div>" +
+    '<p class="small dim">Choose one gate per slot. The chain starts with input 1; each gate combines the current value with the next input. Submit to test all rows.</p>';
+  html += '<div class="logic-slots">';
+  for (let i = 0; i < a.gates_count; i++) {
+    html += '<label>Gate ' + (i + 1) + '<select data-logic-slot="' + i + '">';
+    a.options.forEach(option => {
+      html += '<option value="' + esc(option) + '"' + (a.current_gates && a.current_gates[i] === option ? " selected" : "") + ">" +
+        esc(option) + "</option>";
+    });
+    html += "</select></label>";
+  }
+  html += "</div>" + actionButton("logic-submit", "▶ Test configuration", {}, "primary block mt") +
+    '<div class="flex mt" style="gap:6px">' + hintButton(false) + consumableButton("extra_turn", "🔁 +2 Attempts", false) +
+    consumableButton("overclock", "🧨 Overclock", false) + "</div>";
+  if (a.hint) html += '<p class="amber small">Hint: gate ' + (a.hint.slot + 1) + " should be <b>" + esc(a.hint.gate) + "</b>.</p>";
+  html += '<div class="mt"><h3 class="small blue">Required truth table</h3><div style="overflow-x:auto"><table class="admin"><thead><tr><th>Inputs</th><th>Output</th></tr></thead><tbody>' +
+    a.table.map(row => "<tr><td data-label=\"Inputs\">" + esc(row.inputs.join(", ")) + "</td><td data-label=\"Output\" class=\"amber\">" +
+      row.output + "</td></tr>").join("") + "</tbody></table></div></div>";
+  if (a.history && a.history.length) {
+    html += '<div class="mt"><h3 class="small blue">Previous tests</h3>' + a.history.slice(-5).reverse().map((h, idx) =>
+      '<div class="card small"><b>' + h.matches + " / " + h.total + " rows correct</b> · " + esc(h.gates.join(" → ")) + "</div>").join("") + "</div>";
+  }
+  html += '<div class="center mt">' + actionButton("abandon", "Abandon", {}, "small danger") + "</div>";
+  return html;
+}
+
+async function submitLogic() {
+  const selects = Array.from(document.querySelectorAll("[data-logic-slot]"));
+  selects.sort((a, b) => Number(a.dataset.logicSlot) - Number(b.dataset.logicSlot));
+  const gates = selects.map(select => select.value);
+  await runAction("/api/puzzle/logic", { gates });
+}
+
+// ---------- Packet Path -----------------------------------------------------------------
+
+function packetCellText(a, r, c) {
+  const key = r + "," + c;
+  if (a.position[0] === r && a.position[1] === c) return "P";
+  if (a.goal[0] === r && a.goal[1] === c) return "★";
+  if (a.revealed && a.revealed[key] === "honeypot") return "🍯";
+  if (a.revealed && a.revealed[key] === "safe") return "✓";
+  if (a.clues && a.clues[key] !== undefined) return String(a.clues[key]);
+  return "?";
+}
+
+function renderPacketPath(a) {
+  if (a.status !== "active") return puzzleEndPanel(a);
+  let html = puzzleHeader(a) + '<div class="flex mb" style="justify-content:space-between"><span>Moves: <span class="green">' +
+    a.turns_left + "</span> / " + a.turns_max + "</span><span>Scans: <span class=\"blue\">" + a.scans_left +
+    "</span> / " + a.scans_max + "</span><span>Shield: <span class=\"amber\">" + a.shield + "</span></span></div>" +
+    '<p class="small dim">Move orthogonally from P to ★. Scan nodes to reveal danger and adjacent honeypot counts. A honeypot ends the run unless you have a shield.</p>' +
+    '<div class="flex mb" style="justify-content:center">' +
+    actionButton("packet-mode", "🚶 Move", { mode: "move" }, G.packetMode === "move" ? "primary" : "") +
+    actionButton("packet-mode", "🔎 Scan", { mode: "scan" }, G.packetMode === "scan" ? "primary" : "") + "</div>";
+  const n = a.size;
+  const cells = [];
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      const key = r + "," + c;
+      let cls = "packet-cell";
+      if (a.position[0] === r && a.position[1] === c) cls += " current";
+      if (a.goal[0] === r && a.goal[1] === c) cls += " goal";
+      if (a.revealed && a.revealed[key] === "honeypot") cls += " danger";
+      if (a.revealed && a.revealed[key] === "safe") cls += " safe";
+      if (a.hint && a.hint[0] === r && a.hint[1] === c) cls += " hint";
+      cells.push('<button class="' + cls + '" data-action="packet" data-r="' + r + '" data-c="' + c + '">' +
+        packetCellText(a, r, c) + "</button>");
+    }
+  }
+  html += '<div class="packet-grid" style="grid-template-columns:repeat(' + n + ',1fr)">' + cells.join("") + "</div>" +
+    '<div class="flex mt" style="justify-content:center;gap:6px">' + hintButton(false) +
+    consumableButton("deep_scan", "🔎 +2 Scans", false) + consumableButton("decoy", "🛡️ Shield", false) +
+    consumableButton("extra_turn", "🔁 +2 Moves", false) + consumableButton("overclock", "🧨 Overclock", false) + "</div>" +
+    '<div class="center mt">' + actionButton("abandon", "Abandon", {}, "small danger") + "</div>";
+  return html;
+}
+
+async function packetAction(r, c) {
+  await runAction("/api/puzzle/packet", { r, c, mode: G.packetMode });
+}
+
+// ---------- puzzle dispatcher -----------------------------------------------------------
 
 function renderPuzzle() {
   const s = G.state;
@@ -454,61 +686,42 @@ function renderPuzzle() {
   if (!a) {
     stopGridTimer();
     container.innerHTML = '<p class="dim">No active puzzle. Pick a target first.</p>' +
-      '<button class="btn primary mt" onclick="switchTab(\'targets\')">→ Browse targets</button>';
+      actionButton("go-targets", "→ Browse targets", {}, "primary mt");
     return;
   }
   if (a.type === "code_crack") { stopGridTimer(); container.innerHTML = renderCodeCrack(a); }
-  else if (a.type === "grid_breach") { container.innerHTML = renderGridBreach(a); }
-  else { container.innerHTML = '<p class="dim">Unknown puzzle type.</p>'; }
+  else if (a.type === "grid_breach") container.innerHTML = renderGridBreach(a);
+  else if (a.type === "signal_sequence") {
+    stopGridTimer();
+    container.innerHTML = renderSignalSequence(a);
+    maybePlaySignal(a);
+  } else if (a.type === "circuit_route") { stopGridTimer(); container.innerHTML = renderCircuitRoute(a); }
+  else if (a.type === "logic_lock") { stopGridTimer(); container.innerHTML = renderLogicLock(a); }
+  else if (a.type === "packet_path") { stopGridTimer(); container.innerHTML = renderPacketPath(a); }
+  else container.innerHTML = '<p class="dim">Unknown puzzle type.</p>';
 }
 
-// ---------- reward modal --------------------------------------------------------------------
+// ---------- skills ----------------------------------------------------------------------
 
-function showRewardModal(r) {
-  let html = '<h2>// REWARD</h2><div class="big">+' + fmt(r.credits) + " credits</div>";
-  html += '<p class="center small">' +
-    "+" + fmt(r.data) + ' data · +' + fmt(r.xp) + " xp" +
-    (r.crypto ? ' · <span class="amber">+' + r.crypto + " ₿ crypto</span>" : "") + "</p>";
-  if (r.levels_gained > 0) {
-    html += '<p class="center green mt">▲ LEVEL UP! +' + r.levels_gained + " level(s), +" + r.levels_gained + " skill point(s)</p>";
-  }
-  if (r.consumable_drop) {
-    html += '<p class="center mt">🎁 Consumable drop: <b>' + esc(r.consumable_drop) + "</b></p>";
-  }
-  if (r.gear_drop) {
-    const g = r.gear_drop;
-    html += '<div class="drop-reveal rarity-' + esc(g.rarity) + '">' +
-      '<div class="drop-icon">' + esc(g.icon) + "</div>" +
-      '<div class="drop-rarity">' + esc(g.rarity) + " gear drop!</div>" +
-      '<div class="drop-name">' + esc(g.name) + "</div>" +
-      '<div class="drop-desc">' + esc(g.desc) + "</div></div>" +
-      '<p class="center small dim">Equip it in the 🎒 Gear tab.</p>';
-  }
-  html += '<button class="btn primary block mt" onclick="hideModal()">Continue</button>';
-  showModal(html);
+function isPuzzleUnlocked(ptype) {
+  const def = G.content.puzzle_types[ptype];
+  return !def.research || (G.state.research || []).includes(def.research);
 }
 
-// ---------- skills --------------------------------------------------------------------------
-
-function skillRow(id, sk) {
+function skillRow(id, skill) {
   const s = G.state;
   const rank = (s.skills || {})[id] || 0;
-  const maxed = rank >= sk.max_rank;
-  const locked = s.resources.level < (sk.unlock_level || 1);
-  const noPoints = s.skill_points <= 0;
+  const maxed = rank >= skill.max_rank;
+  const locked = s.resources.level < (skill.unlock_level || 1);
   let pips = "";
-  for (let i = 0; i < sk.max_rank; i++) {
-    pips += '<span class="skill-pip' + (i < rank ? " filled" : "") + '"></span>';
-  }
-  let btn;
-  if (locked) btn = '<button class="btn small" disabled>🔒 lv ' + sk.unlock_level + "</button>";
-  else if (maxed) btn = '<button class="btn small" disabled>MAX</button>';
-  else btn = '<button class="btn small primary"' + (noPoints ? " disabled" : "") +
-    ' onclick="upgradeSkill(\'' + id + ')">Upgrade (1 SP)</button>';
-  return '<div class="skill-row"><div class="sinfo">' +
-    '<div class="sname">' + esc(sk.icon) + " " + esc(sk.name) + ' <span class="dim small">rank ' + rank + "/" + sk.max_rank + "</span></div>" +
-    '<div class="sdesc">' + esc(sk.desc) + "</div>" +
-    '<div class="skill-pips">' + pips + "</div></div>" + btn + "</div>";
+  for (let i = 0; i < skill.max_rank; i++) pips += '<span class="skill-pip' + (i < rank ? " filled" : "") + '"></span>';
+  let button;
+  if (locked) button = actionButton("", "🔒 lv " + skill.unlock_level, {}, "small", true);
+  else if (maxed) button = actionButton("", "MAX", {}, "small", true);
+  else button = actionButton("skill", "Upgrade (1 SP)", { id }, "small primary", s.skill_points <= 0);
+  return '<div class="skill-row"><div class="sinfo"><div class="sname">' + esc(skill.icon) + " " + esc(skill.name) +
+    ' <span class="dim small">rank ' + rank + "/" + skill.max_rank + '</span></div><div class="sdesc">' + esc(skill.desc) +
+    '</div><div class="skill-pips">' + pips + "</div></div>" + button + "</div>";
 }
 
 function renderSkills() {
@@ -516,148 +729,364 @@ function renderSkills() {
   $("skills-sp").textContent = s.skill_points;
   const skills = G.content ? G.content.skills : {};
   $("skills-list").innerHTML = Object.keys(skills).map(id => skillRow(id, skills[id])).join("");
+  const rank = (s.skills || {}).specialist || 0;
+  if (!rank) {
+    $("specialization-content").innerHTML = '<p class="dim">Unlock the Specialist skill to choose one puzzle type for a focused budget boost.</p>';
+    return;
+  }
+  let html = '<p>Specialist rank ' + rank + ". Current: <b>" + esc(s.specialization || "none") + "</b></p><div class=\"flex mt\">";
+  Object.keys(G.content.puzzle_types).forEach(ptype => {
+    if (!isPuzzleUnlocked(ptype)) return;
+    const def = G.content.puzzle_types[ptype];
+    html += actionButton("specialize", esc(def.icon) + " " + esc(def.name), { type: ptype },
+      s.specialization === ptype ? "primary" : "small", false);
+  });
+  $("specialization-content").innerHTML = html + "</div>";
 }
 
-async function upgradeSkill(id) {
-  await runAction("/api/skill/upgrade", { skill_id: id });
+async function upgradeSkill(id) { await runAction("/api/skill/upgrade", { skill_id: id }); }
+
+// ---------- research ---------------------------------------------------------------------
+
+function renderResearch() {
+  const container = $("research-list");
+  if (!G.researchItems.length) { container.innerHTML = '<p class="dim">Loading research…</p>'; return; }
+  container.innerHTML = G.researchItems.map(item => {
+    let button;
+    if (item.researched) button = actionButton("", "✓ Researched", {}, "small", true);
+    else button = actionButton("research", "Research", { id: item.id }, "small primary",
+      !item.level_ok || !item.affordable);
+    return '<div class="card"><div class="row"><span class="title">' + esc(item.name) + "</span>" +
+      '<span class="tag ' + (item.researched ? "green" : "blue") + '">' + esc(item.kind) + "</span></div>" +
+      '<div class="desc">' + esc(item.desc) + "</div>" +
+      '<div class="row"><span class="small dim">Level ' + item.level + " · " + fmt(item.data) + " data</span>" + button + "</div></div>";
+  }).join("");
 }
 
-// ---------- gear ----------------------------------------------------------------------------
+async function researchItem(id) {
+  const data = await runAction("/api/research", { item_id: id });
+  if (data && data.ok) { await refreshResearch(); render(); }
+}
+
+// ---------- gear, titles and cosmetics -----------------------------------------------------
 
 function renderGear() {
   const s = G.state;
-  const content = G.content || { consumables: {}, gear: {} };
-
-  // consumables
   const cons = s.consumables || {};
-  const consIds = Object.keys(content.consumables || {});
-  const consHtml = consIds.map(id => {
-    const item = content.consumables[id];
+  const consumables = G.content ? G.content.consumables : {};
+  $("consumables-list").innerHTML = Object.keys(consumables).map(id => {
+    const item = consumables[id];
     const count = cons[id] || 0;
     return '<div class="card"><div class="row"><span class="title">' + esc(item.icon) + " " + esc(item.name) +
       '</span><span class="tag ' + (count > 0 ? "green" : "dim") + '">×' + count + "</span></div>" +
       '<div class="desc">' + esc(item.desc) + "</div></div>";
-  }).join("");
-  $("consumables-list").innerHTML = consHtml +
-    '<p class="dim small">Use consumables during a puzzle via the buttons on the puzzle screen.</p>';
+  }).join("") + '<p class="dim small">Use consumables from the puzzle screen.</p>';
 
-  // permanent gear
   const gear = s.gear || [];
   const equipped = s.equipped || [];
-  if (!gear.length) {
-    $("gear-list").innerHTML = '<p class="dim small">No permanent gear yet. It drops rarely from solved puzzles — keep playing!</p>';
-    return;
-  }
-  $("gear-list").innerHTML = gear.map(g => {
+  $("gear-list").innerHTML = gear.length ? gear.map(g => {
     const isEquipped = equipped.includes(g.uid);
     return '<div class="card rarity-card rarity-' + esc(g.rarity) + (isEquipped ? " inv-item equipped" : "") + '">' +
       '<div class="row"><span class="rname">' + esc(g.icon) + " " + esc(g.name) + "</span>" +
       '<span class="rarity-tag">' + esc(g.rarity) + "</span></div>" +
       '<div class="desc">' + esc(g.desc) + "</div>" +
-      '<button class="btn small ' + (isEquipped ? "" : "primary") + '" onclick="toggleGear(\'' + g.uid + ')">' +
-      (isEquipped ? "Unequip" : "Equip") + "</button></div>";
-  }).join("");
+      actionButton("gear", isEquipped ? "Unequip" : "Equip", { uid: g.uid }, isEquipped ? "small" : "small primary") + "</div>";
+  }).join("") : '<p class="dim small">No permanent gear yet. Solve puzzles or open crypto crates.</p>';
+
+  let titles = actionButton("title", "No title", { title: "" }, "small", !s.active_title);
+  (s.titles || []).forEach(title => {
+    titles += actionButton("title", esc(title), { title }, "small", s.active_title === title);
+  });
+  $("titles-list").innerHTML = "<p>Select an unlocked title:</p><div class=\"flex\">" + titles + "</div>";
+  const cosmetics = G.content ? G.content.cosmetics : [];
+  $("cosmetics-list").innerHTML = "<p>Cosmetics:</p>" + cosmetics.map(cosmetic => {
+    const owned = (s.cosmetics || []).includes(cosmetic.id);
+    return '<div class="skill-row"><div><div class="sname">' + esc(cosmetic.name) + '</div><div class="sdesc">' +
+      esc(cosmetic.desc) + "</div></div>" + (owned ? '<span class="tag green">owned</span>' : '<span class="tag dim">locked</span>') + "</div>";
+  }).join("") + '<p class="dim small mt">The latest unlocked theme activates automatically.</p>';
 }
 
-async function toggleGear(uid) {
-  await runAction("/api/gear/toggle", { uid });
-}
+async function toggleGear(uid) { await runAction("/api/gear/toggle", { uid }); }
 
-// ---------- shop ----------------------------------------------------------------------------
+// ---------- shop and crates ----------------------------------------------------------------
+
+function oddsText(crate) {
+  return Object.keys(crate.odds).map(key => key.replace("gear_", "") + " " + crate.odds[key] + "%").join(" · ");
+}
 
 function renderShop() {
   const s = G.state;
-  const content = G.content || { consumables: {} };
-  const items = content.consumables || {};
+  const items = G.content ? G.content.consumables : {};
   $("shop-list").innerHTML = Object.keys(items).map(id => {
     const item = items[id];
-    const afford = s.resources.credits >= item.price;
+    const unlocked = !item.blueprint || (s.research || []).includes(item.blueprint);
     const owned = (s.consumables || {})[id] || 0;
+    const buyDisabled = !unlocked || s.resources.credits < item.price;
+    const craftDisabled = !unlocked || s.resources.credits < item.craft.credits || s.resources.data < item.craft.data;
     return '<div class="card"><div class="row"><span class="title">' + esc(item.icon) + " " + esc(item.name) + "</span>" +
       '<span class="tag amber">' + fmt(item.price) + " cr</span></div>" +
       '<div class="desc">' + esc(item.desc) + "</div>" +
-      '<div class="row"><span class="small dim">Owned: ' + owned + "</span>" +
-      '<button class="btn small primary"' + (afford ? "" : " disabled") +
-      ' onclick="buyItem(\'' + id + ')">Buy</button></div></div>';
+      (!unlocked ? '<div class="small red">Blueprint required in Research.</div>' : "") +
+      '<div class="small dim">Owned: ' + owned + " · Craft: " + item.craft.credits + " cr + " + item.craft.data + " data</div>" +
+      '<div class="row mt">' + actionButton("buy", "Buy", { item: id }, "small primary", buyDisabled) +
+      actionButton("craft", "Craft", { item: id }, "small", craftDisabled) + "</div></div>";
+  }).join("");
+
+  const crates = G.content ? G.content.crates : {};
+  const pity = s.crate_pity || {};
+  const weekly = G.crateInfo && G.crateInfo.weekly_cosmetic;
+  let html = "";
+  Object.keys(crates).forEach(id => {
+    const crate = crates[id];
+    html += '<div class="card"><div class="row"><span class="title">' + esc(crate.icon) + " " + esc(crate.name) + "</span>" +
+      '<span class="tag amber">' + crate.price + " ₿</span></div>" +
+      '<div class="desc">' + esc(crate.desc) + "</div>" +
+      '<div class="small dim">Odds: ' + esc(oddsText(crate)) + "</div>" +
+      '<div class="small dim">Pity: ' + (pity[id] || 0) + " / " + crate.pity + " opens</div>" +
+      '<div class="row mt">' + actionButton("crate", "Open crate", { id }, "small primary", s.resources.crypto < crate.price) + "</div></div>";
+  });
+  if (weekly) html += '<p class="small amber">Weekly featured cosmetic: <b>' + esc(weekly.name) + "</b> — " + esc(weekly.desc) + "</p>";
+  $("crates-list").innerHTML = html;
+}
+
+async function buyItem(id) { await runAction("/api/shop/buy", { item_id: id }); }
+async function craftItem(id) { await runAction("/api/shop/craft", { item_id: id }); }
+async function openCrate(id) { await runAction("/api/crates/open", { crate_id: id }); }
+
+// ---------- operations ---------------------------------------------------------------------
+
+function renderOperations() {
+  const s = G.state;
+  const daily = s.daily;
+  const ptype = G.content.puzzle_types[daily.puzzle_type];
+  let dailyHtml = "<p>Today: <b>" + esc(ptype ? ptype.icon + " " + ptype.name : daily.puzzle_type) +
+    "</b> · target level " + daily.target_level + "</p>" +
+    "<p class=\"small dim\">Players at the same level receive the same fixed-seed puzzle. Best score today: <span class=\"green\">" +
+    daily.best_score + "</span></p>" +
+    actionButton("daily-start", daily.completed ? "✓ Completed today" : "▶ Start daily", {}, "primary", daily.completed);
+  $("daily-content").innerHTML = dailyHtml;
+
+  $("daily-leaderboard").innerHTML = G.dailyLeaders.length ?
+    '<div style="overflow-x:auto"><table class="admin"><thead><tr><th>#</th><th>Operator</th><th>Level</th><th>Score</th></tr></thead><tbody>' +
+    G.dailyLeaders.map((row, idx) => "<tr><td data-label=\"#\">" + (idx + 1) + "</td><td data-label=\"Operator\">" +
+      esc(row.username) + "</td><td data-label=\"Level\">" + row.level + "</td><td data-label=\"Score\" class=\"green\">" +
+      row.score + "</td></tr>").join("") + "</tbody></table></div>" : '<p class="dim small">No scores yet today.</p>';
+
+  const mainframe = s.mainframe;
+  const stageNames = (mainframe.stages || []).map(id => {
+    const def = G.content.puzzle_types[id];
+    return def ? def.icon + " " + def.name : id;
+  }).join(" → ");
+  $("mainframe-content").innerHTML = "<p>Tier <b>" + mainframe.tier + "</b> · " + esc(stageNames) + "</p>" +
+    '<p class="small dim">Two stages, ×2.5 final rewards, one attempt per UTC day. Wins: ' + mainframe.wins + "</p>" +
+    actionButton("mainframe-start", mainframe.attempted_today ? "Attempt used today" : "▶ Start Mainframe", {}, "danger",
+      !mainframe.available || mainframe.attempted_today) +
+    (!mainframe.available ? '<p class="small dim mt">Unlocks at level 5.</p>' : "");
+
+  const tiers = G.content.mastery_tiers || [];
+  $("mastery-list").innerHTML = Object.keys(G.content.puzzle_types).map(id => {
+    const def = G.content.puzzle_types[id];
+    const solved = (s.stats.puzzles_solved || {})[id] || 0;
+    const tierHtml = tiers.map(tier => {
+      const unlocked = (s.mastery || []).includes(id + ":" + tier.count);
+      return '<span class="tag ' + (unlocked ? "green" : "dim") + '">' + tier.count + (unlocked ? " ✓" : "") + "</span>";
+    }).join("");
+    return '<div class="skill-row"><div><div class="sname">' + esc(def.icon) + " " + esc(def.name) +
+      '</div><div class="sdesc">' + solved + " solved</div></div><div>" + tierHtml + "</div></div>";
   }).join("");
 }
 
-async function buyItem(id) {
-  await runAction("/api/shop/buy", { item_id: id });
+async function startDaily() {
+  try {
+    const data = await api("/api/daily/start", "POST", {});
+    if (data.ok === false) { toast(data.error, true); return; }
+    if (data.state) G.state = data.state;
+    G.signalPlayedId = 0;
+    switchTab("puzzle");
+    render();
+  } catch (e) { toast(e.message, true); }
+}
+async function startMainframe() {
+  try {
+    const data = await api("/api/mainframe/start", "POST", {});
+    if (data.ok === false) { toast(data.error, true); return; }
+    if (data.state) G.state = data.state;
+    G.signalPlayedId = 0;
+    switchTab("puzzle");
+    render();
+  } catch (e) { toast(e.message, true); }
 }
 
-// ---------- tabs & mobile menu --------------------------------------------------------------
+// ---------- modals ------------------------------------------------------------------------
+
+function gearRevealHtml(g) {
+  if (!g) return "";
+  return '<div class="drop-reveal rarity-' + esc(g.rarity) + '"><div class="drop-icon">' + esc(g.icon) + "</div>" +
+    '<div class="drop-rarity">' + esc(g.rarity) + (g.duplicate ? " duplicate" : " gear") + "</div>" +
+    '<div class="drop-name">' + esc(g.name) + "</div>" +
+    '<div class="drop-desc">' + (g.duplicate ? "Converted to +" + g.data + " data." : esc(g.desc)) + "</div></div>";
+}
+
+function showRewardModal(data) {
+  const r = data.reward || {};
+  let html = "<h2>// " + (data.mainframe_complete ? "MAINFRAME COMPLETE" : "REWARD") + "</h2>";
+  if (r.credits !== undefined) {
+    html += '<div class="big">+' + fmt(r.credits) + " credits</div>" +
+      '<p class="center small">+' + fmt(r.data) + " data · +" + fmt(r.xp) + " xp" +
+      (r.crypto ? ' · <span class="amber">+' + r.crypto + " ₿</span>" : "") +
+      (r.bonus_crypto ? ' · <span class="amber">bonus +' + r.bonus_crypto + " ₿</span>" : "") + "</p>";
+    if (r.reward_mult && r.reward_mult !== 1) html += '<p class="center small amber">Reward multiplier ×' + r.reward_mult + "</p>";
+    if (r.levels_gained > 0) html += '<p class="center green mt">▲ LEVEL UP! +' + r.levels_gained + " level(s) and skill point(s)</p>";
+    if (r.consumable_drop) html += '<p class="center mt">🎁 Consumable: <b>' + esc(r.consumable_drop) + "</b></p>";
+    html += gearRevealHtml(r.gear_drop);
+  }
+  if (data.daily) {
+    html += '<div class="pg-goal"><span class="blue">DAILY COMPLETE</span><br>Score: <b>' + data.daily.score +
+      "</b><br><span class=\"small\">+" + data.daily.data + " data · +" + data.daily.crypto + " ₿</span></div>";
+  }
+  (data.mastery_unlocked || []).forEach(item => {
+    html += '<p class="center amber">🏆 Mastery: <b>' + esc(item.title) + "</b> (+" + item.data + " data" +
+      (item.crypto ? ", +" + item.crypto + " ₿" : "") + ")</p>";
+  });
+  html += actionButton("close-modal", "Continue", {}, "primary block mt");
+  showModal(html);
+}
+
+function showCrateModal(result) {
+  let html = "<h2>// CRATE OPENED</h2>";
+  if (result.forced_by_pity) html += '<p class="center amber">Pity timer triggered!</p>';
+  if (result.kind === "credits") html += '<div class="big">+' + fmt(result.amount) + " credits</div>";
+  else if (result.kind === "data") html += '<div class="big">+' + fmt(result.amount) + " data</div>";
+  else if (result.kind === "consumable") html += '<div class="big">' + esc(result.icon) + " " + esc(result.name) + "</div>";
+  else if (result.kind === "gear") html += gearRevealHtml(result.gear);
+  else if (result.kind === "cosmetic") {
+    const cosmetic = result.cosmetic;
+    html += '<div class="drop-reveal rarity-epic"><div class="drop-icon">✦</div><div class="drop-rarity">cosmetic</div>' +
+      '<div class="drop-name">' + esc(cosmetic.name) + "</div><div class=\"drop-desc\">" +
+      (cosmetic.duplicate ? "Duplicate converted to +" + cosmetic.data + " data." : esc(cosmetic.desc)) + "</div></div>";
+  }
+  html += '<p class="center small dim">Next pity count: ' + result.pity + "</p>" +
+    actionButton("close-modal", "Continue", {}, "primary block mt");
+  showModal(html);
+}
+
+// ---------- tabs and mobile menu ------------------------------------------------------------
 
 function buildMobileMenu() {
   const menu = $("mobile-menu");
   if (!menu) return;
   const tabs = document.querySelectorAll(".tabs button[data-tab]");
   let html = '<div class="mm-header">Navigate</div>';
-  tabs.forEach(b => {
-    const key = b.dataset.tab;
-    if (b.classList.contains("hidden")) return;
-    const label = TAB_NAMES[key] || b.textContent.trim();
-    html += '<button data-tab="' + key + '" class="' + (G.currentTab === key ? "active" : "") +
-      '" onclick="switchTab(\'' + key + '\')">' + esc(label) + "</button>";
+  tabs.forEach(button => {
+    if (button.classList.contains("hidden")) return;
+    const key = button.dataset.tab;
+    html += '<button data-tab="' + key + '" class="' + (G.currentTab === key ? "active" : "") + '">' +
+      esc(TAB_NAMES[key] || button.textContent.trim()) + "</button>";
   });
   menu.innerHTML = html;
 }
-
 function toggleMobileMenu() {
   const menu = $("mobile-menu");
   const backdrop = $("mobile-menu-backdrop");
-  const btn = $("hamburger-btn");
+  const button = $("hamburger-btn");
   if (!menu) return;
   const willOpen = menu.classList.contains("hidden");
   if (willOpen) buildMobileMenu();
   menu.classList.toggle("hidden", !willOpen);
   if (backdrop) backdrop.classList.toggle("hidden", !willOpen);
-  if (btn) btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  if (button) button.setAttribute("aria-expanded", willOpen ? "true" : "false");
 }
-
 function closeMobileMenu() {
-  const menu = $("mobile-menu");
-  const backdrop = $("mobile-menu-backdrop");
-  const btn = $("hamburger-btn");
-  if (menu) menu.classList.add("hidden");
-  if (backdrop) backdrop.classList.add("hidden");
-  if (btn) btn.setAttribute("aria-expanded", "false");
+  $("mobile-menu").classList.add("hidden");
+  $("mobile-menu-backdrop").classList.add("hidden");
+  $("hamburger-btn").setAttribute("aria-expanded", "false");
 }
 
 function switchTab(name) {
   G.currentTab = name;
-  document.querySelectorAll(".tabs button").forEach(b =>
-    b.classList.toggle("active", b.dataset.tab === name));
-  document.querySelectorAll(".tab-page").forEach(p =>
-    p.classList.toggle("hidden", p.id !== "tab-" + name));
-  const cur = $("mobile-current");
-  if (cur) cur.textContent = TAB_NAMES[name] || name;
-  document.querySelectorAll("#mobile-menu button[data-tab]").forEach(b =>
-    b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".tabs button").forEach(button =>
+    button.classList.toggle("active", button.dataset.tab === name));
+  document.querySelectorAll(".tab-page").forEach(page =>
+    page.classList.toggle("hidden", page.id !== "tab-" + name));
+  const current = $("mobile-current");
+  if (current) current.textContent = TAB_NAMES[name] || name;
+  document.querySelectorAll("#mobile-menu button[data-tab]").forEach(button =>
+    button.classList.toggle("active", button.dataset.tab === name));
   closeMobileMenu();
   if (name === "targets") refreshTargets().then(render).catch(() => {});
+  if (name === "research") refreshResearch().then(render).catch(() => {});
+  if (name === "shop") refreshCrates().then(render).catch(() => {});
+  if (name === "operations") refreshDailyLeaderboard().then(render).catch(() => {});
   render();
 }
 
-// ---------- boot ----------------------------------------------------------------------------
+// ---------- global events ---------------------------------------------------------------------
+
+async function handleAction(el) {
+  const action = el.dataset.action;
+  const d = el.dataset;
+  if (action === "toggle-menu") return toggleMobileMenu();
+  if (action === "scroll-targets") return $("targets-list").scrollIntoView({ behavior: "smooth" });
+  if (action === "go-targets") return switchTab("targets");
+  if (action === "go-research") return switchTab("research");
+  if (action === "close-modal") return hideModal();
+  if (action === "start") return startPuzzle(d.type, Number(d.level), d.modifier);
+  if (action === "reroll") return rerollBoard();
+  if (action === "scan") return scanTarget(d.key);
+  if (action === "guess") return submitGuess();
+  if (action === "cell") return cellClick(Number(d.r), Number(d.c));
+  if (action === "signal") return signalInput(Number(d.value));
+  if (action === "replay") return runAction("/api/puzzle/replay", {});
+  if (action === "rotate") return rotateTile(Number(d.r), Number(d.c));
+  if (action === "logic-submit") return submitLogic();
+  if (action === "packet-mode") { G.packetMode = d.mode; return renderPuzzle(); }
+  if (action === "packet") return packetAction(Number(d.r), Number(d.c));
+  if (action === "hint") return useHint();
+  if (action === "consumable") return useConsumable(d.item);
+  if (action === "abandon") return abandonPuzzle();
+  if (action === "confirm-abandon") return confirmAbandon();
+  if (action === "close-puzzle") return closePuzzle();
+  if (action === "skill") return upgradeSkill(d.id);
+  if (action === "specialize") return runAction("/api/skill/specialize", { puzzle_type: d.type });
+  if (action === "respec") {
+    showModal("<h2>// RESET ALL SKILLS?</h2><p class=\"small\">Refund every skill point for <b>" + G.state.respec_cost +
+      " data</b>? Your specialization is also cleared.</p><div class=\"flex mt\">" +
+      actionButton("confirm-respec", "Reset skills", {}, "danger") + actionButton("close-modal", "Cancel", {}, "") + "</div>");
+    return;
+  }
+  if (action === "confirm-respec") { hideModal(); return runAction("/api/skill/respec", {}); }
+  if (action === "research") return researchItem(d.id);
+  if (action === "gear") return toggleGear(d.uid);
+  if (action === "buy") return buyItem(d.item);
+  if (action === "craft") return craftItem(d.item);
+  if (action === "crate") return openCrate(d.id);
+  if (action === "title") return runAction("/api/title", { title: d.title || "" });
+  if (action === "daily-start") return startDaily();
+  if (action === "mainframe-start") return startMainframe();
+}
+
+document.addEventListener("click", event => {
+  const tab = event.target.closest("[data-tab]");
+  if (tab) { switchTab(tab.dataset.tab); return; }
+  const el = event.target.closest("[data-action]");
+  if (!el || el.disabled || !el.dataset.action) return;
+  handleAction(el).catch(error => toast(error.message, true));
+});
+
+// ---------- boot --------------------------------------------------------------------------------
 
 async function boot() {
-  document.querySelectorAll(".tabs button").forEach(b =>
-    b.addEventListener("click", () => switchTab(b.dataset.tab)));
-  $("logout-btn").addEventListener("click", async (e) => {
-    e.preventDefault();
+  $("logout-btn").addEventListener("click", async event => {
+    event.preventDefault();
     await api("/api/logout", "POST");
     window.location.href = "/login";
   });
-  $("modal-backdrop").addEventListener("click", (e) => {
-    if (e.target === $("modal-backdrop")) hideModal();
+  $("modal-backdrop").addEventListener("click", event => {
+    if (event.target === $("modal-backdrop")) hideModal();
   });
-  // Enter key submits a Code Crack guess
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && G.currentTab === "puzzle" && $("cc-input") &&
-        document.activeElement === $("cc-input")) {
-      submitGuess();
-    }
+  document.addEventListener("keydown", event => {
+    if (event.key === "Enter" && G.currentTab === "puzzle" && $("cc-input") &&
+        document.activeElement === $("cc-input")) submitGuess();
   });
 
   await refreshContent();
@@ -665,12 +1094,11 @@ async function boot() {
   await refreshTargets();
   render();
   if (G.state.active) switchTab("puzzle");
-  // periodic sync: catches grid timeouts and any state changes
   setInterval(() => {
     refreshState().then(() => {
       renderResbar();
       renderPuzzleTabButton();
-      if (G.currentTab === "puzzle") renderPuzzle();
+      if (G.currentTab === "puzzle" && !G.signalPlaying) renderPuzzle();
     }).catch(() => {});
   }, 5000);
 }
