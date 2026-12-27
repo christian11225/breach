@@ -256,6 +256,42 @@ label { display: block; font-size: 0.75rem; color: var(--text-dim); margin: 12px
 }
 .modal h2 { color: var(--green); margin-bottom: 12px; }
 .modal .big { font-size: 1.5rem; color: var(--green); text-align: center; margin: 12px 0; }
+.level-up-hero {
+  text-align: center; padding: 16px 10px; margin-bottom: 16px;
+  border: 1px solid var(--green); border-radius: 8px;
+  background: radial-gradient(ellipse at top, rgba(51,255,102,0.16), transparent 75%);
+  animation: levelUpGlow 0.8s ease-out;
+}
+.level-up-kicker { color: var(--green); font-weight: bold; letter-spacing: 3px; }
+.level-up-icon { color: var(--green); font-size: 2.4rem; line-height: 1.2; animation: levelUpIcon 0.7s ease-out; }
+.level-up-levels { display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 1.05rem; }
+.level-up-levels strong { color: var(--green); font-size: 1.5rem; }
+.level-up-arrow { color: var(--blue); font-size: 1.4rem; }
+.level-up-rewards { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.level-up-rewards > span, .level-up-rewards > strong {
+  display: inline-block; padding: 6px 10px; border: 1px solid var(--green-dim); border-radius: 6px;
+}
+.level-up-rewards > span { color: var(--green); }
+.level-up-rewards > strong { background: var(--green); color: #061206; font-size: 1rem; }
+.level-up-total { margin-top: 8px; color: var(--text-dim); font-size: 0.75rem; }
+.level-up-section-title { color: var(--blue); text-align: center; font-size: 0.7rem; letter-spacing: 2px; margin: 12px 0 6px; }
+@keyframes levelUpGlow {
+  0% { transform: scale(0.96); box-shadow: 0 0 0 rgba(51,255,102,0); }
+  50% { transform: scale(1.02); box-shadow: 0 0 28px rgba(51,255,102,0.35); }
+  100% { transform: scale(1); box-shadow: 0 0 0 rgba(51,255,102,0); }
+}
+@keyframes levelUpIcon {
+  0% { transform: translateY(8px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+@media (max-width: 480px) {
+  .level-up-hero { padding: 14px 6px; }
+  .level-up-levels { gap: 8px; font-size: 0.9rem; }
+  .level-up-levels strong { font-size: 1.25rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .level-up-hero, .level-up-icon { animation: none; }
+}
 .hidden { display: none !important; }
 
 /* ---------- misc ---------- */

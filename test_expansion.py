@@ -510,6 +510,9 @@ with TestClient(app) as c:
     check("puzzle legends are above skills and shop", target_html.index('id="skills-puzzle-legend"') < target_html.index('id="skills-list"') and target_html.index('id="shop-puzzle-legend"') < target_html.index('id="shop-list"'))
     check("puzzle dots are wired on skills shop and crates", all(marker in js for marker in ("const PUZZLE_COLORS", "function puzzleDot", "function puzzleApplicability", "puzzleApplicability(skill.puzzles", "puzzleApplicability(item.puzzles", 'puzzleApplicability(puzzleTypes, "Possible rewards")', 'renderPuzzleLegend("skills-puzzle-legend")', 'renderPuzzleLegend("shop-puzzle-legend")')))
     check("puzzle dot and legend styling is responsive", all(marker in css for marker in (".puzzle-legend-items", ".puzzle-dot", ".puzzle-applicability", "border-radius: 50%", "grid-template-columns: repeat(2, minmax(0, 1fr))")))
+    check("level-up popup shows old new level and skill points", all(marker in js for marker in ("function levelUpHeroHtml", "data-old-level", "data-new-level", "data-levels-gained", "levelWord", "pointWord", "Total available:")))
+    check("level-up popup preserves puzzle rewards and normal modal", all(marker in js for marker in ("const levelUp = levelsGained > 0", "PUZZLE REWARD", "r.consumable_drop", "gearRevealHtml(r.gear_drop)", '"MAINFRAME COMPLETE" : "REWARD"')))
+    check("level-up popup has animation and reduced-motion support", all(marker in css for marker in (".level-up-hero", ".level-up-rewards", "@keyframes levelUpGlow", "@keyframes levelUpIcon", "prefers-reduced-motion: reduce")))
 
 print(f"\nPASSED: {passed} FAILED: {failed}")
 sys.exit(1 if failed else 0)

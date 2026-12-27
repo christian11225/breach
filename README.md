@@ -61,7 +61,7 @@ Open http://localhost:8097. The first admin is created from the environment on f
 
 ```bash
 venv/bin/python test_breach.py                 # original end-to-end regression: 83 checks
-venv/bin/python test_expansion.py              # full expansion integration: 135 checks
+venv/bin/python test_expansion.py              # full expansion integration: 138 checks
 venv/bin/python test_puzzle_signal_logic.py    # Signal/Logic modules: 166 checks
 venv/bin/python test_puzzle_circuit_packet.py  # Circuit/Packet modules: 10 unittest cases
 ```

@@ -1049,16 +1049,44 @@ function gearRevealHtml(g) {
     '<div class="drop-desc">' + (g.duplicate ? "Converted to +" + g.data + " data." : esc(g.desc)) + "</div></div>";
 }
 
+function levelUpHeroHtml(data, gained) {
+  const state = data.state || G.state;
+  const newLevel = state.resources.level;
+  const oldLevel = Math.max(1, newLevel - gained);
+  const totalPoints = Number(state.skill_points) || 0;
+  const levelWord = gained === 1 ? "level" : "levels";
+  const pointWord = gained === 1 ? "point" : "points";
+  const totalWord = totalPoints === 1 ? "point" : "points";
+  return '<div class="level-up-hero" data-old-level="' + oldLevel + '" data-new-level="' + newLevel +
+    '" data-levels-gained="' + gained + '">' +
+    '<div class="level-up-kicker">// LEVEL UP!</div><div class="level-up-icon">▲</div>' +
+    '<div class="level-up-levels"><span>LEVEL ' + oldLevel + '</span><span class="level-up-arrow">→</span><strong>LEVEL ' +
+    newLevel + "</strong></div>" +
+    '<div class="level-up-rewards"><span>+' + gained + " " + levelWord + "</span><strong>+" + gained +
+    " skill " + pointWord + "</strong></div>" +
+    '<div class="level-up-total">Total available: ' + totalPoints + " skill " + totalWord + "</div></div>";
+}
+
 function showRewardModal(data) {
   const r = data.reward || {};
-  let html = "<h2>// " + (data.mainframe_complete ? "MAINFRAME COMPLETE" : "REWARD") + "</h2>";
+  const levelsGained = Number(r.levels_gained) || 0;
+  const levelUp = levelsGained > 0;
+  let html = levelUp ? levelUpHeroHtml(data, levelsGained) :
+    "<h2>// " + (data.mainframe_complete ? "MAINFRAME COMPLETE" : "REWARD") + "</h2>";
   if (r.credits !== undefined) {
-    html += '<div class="big">+' + fmt(r.credits) + " credits</div>" +
-      '<p class="center small">+' + fmt(r.data) + " data · +" + fmt(r.xp) + " xp" +
-      (r.crypto ? ' · <span class="amber">+' + r.crypto + " ₿</span>" : "") +
-      (r.bonus_crypto ? ' · <span class="amber">bonus +' + r.bonus_crypto + " ₿</span>" : "") + "</p>";
+    if (levelUp) {
+      html += '<div class="level-up-section-title">' + (data.mainframe_complete ? "MAINFRAME COMPLETE · " : "") +
+        'PUZZLE REWARD</div><p class="center small">+' + fmt(r.credits) + " credits · +" + fmt(r.data) +
+        " data · +" + fmt(r.xp) + " xp" +
+        (r.crypto ? ' · <span class="amber">+' + r.crypto + " ₿</span>" : "") +
+        (r.bonus_crypto ? ' · <span class="amber">bonus +' + r.bonus_crypto + " ₿</span>" : "") + "</p>";
+    } else {
+      html += '<div class="big">+' + fmt(r.credits) + " credits</div>" +
+        '<p class="center small">+' + fmt(r.data) + " data · +" + fmt(r.xp) + " xp" +
+        (r.crypto ? ' · <span class="amber">+' + r.crypto + " ₿</span>" : "") +
+        (r.bonus_crypto ? ' · <span class="amber">bonus +' + r.bonus_crypto + " ₿</span>" : "") + "</p>";
+    }
     if (r.reward_mult && r.reward_mult !== 1) html += '<p class="center small amber">Reward multiplier ×' + r.reward_mult + "</p>";
-    if (r.levels_gained > 0) html += '<p class="center green mt">▲ LEVEL UP! +' + r.levels_gained + " level(s) and skill point(s)</p>";
     if (r.consumable_drop) html += '<p class="center mt">🎁 Consumable: <b>' + esc(r.consumable_drop) + "</b></p>";
     html += gearRevealHtml(r.gear_drop);
   }
@@ -1070,6 +1098,7 @@ function showRewardModal(data) {
     html += '<p class="center amber">🏆 Mastery: <b>' + esc(item.title) + "</b> (+" + item.data + " data" +
       (item.crypto ? ", +" + item.crypto + " ₿" : "") + ")</p>";
   });
+  if (levelUp) html += '<p class="center small dim">Spend your skill points on the <b>Skills</b> tab.</p>';
   html += actionButton("close-modal", "Continue", {}, "primary block mt");
   showModal(html);
 }
