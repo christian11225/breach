@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app import database as db
 from app.game import state as st, engine, content
-from app.game.puzzles import grid_breach, circuit_route
+from app.game.puzzles import grid_breach, circuit_route, code_crack
 
 logging.disable(logging.CRITICAL)
 passed = failed = 0
@@ -476,6 +476,18 @@ with TestClient(app) as c:
         check("frontend contains " + marker, marker in js)
     r = c.get("/game")
     check("game page has new tabs", b"Research" in r.content and b"Operations" in r.content or b"Ops" in r.content)
+    check("Code Crack uses persistent selection", "ccSelection: []" in js and "function renderCcDisplay()" in js and "renderCcDisplay();" in js)
+    check("Code Crack has digit buttons", 'action === "cc-pick"' in js and 'id="cc-symbols"' in js and 'id="cc-display"' in js)
+    check("Code Crack text input removed", "cc-input" not in js)
+    check("Code Crack uses Dark Echo log and vault UI", 'class="hack-log"' in js and "VAULT CRACKED" in js and "VAULT LOCKED DOWN" in js)
+    check("partial scoring handles wrong places", code_crack._score(list("123"), list("312")) == (0, 3))
+    check("partial scoring handles duplicates", code_crack._score(list("414"), list("441")) == (1, 2))
+    check("partial scoring excludes exact duplicates", code_crack._score(list("111"), list("112")) == (2, 0))
+    import glob
+    pages = {path: open(path).read() for path in glob.glob("app/static/*.html")}
+    check("Skills icon on desktop and mobile", 'data-tab="skills">📈 Skills' in pages["app/static/index.html"] and 'skills: "📈 Skills"' in js)
+    check("computer favicon on every page", all('rel="icon"' in html and "💻" in html for html in pages.values()))
+    check("dynamite favicon removed", all("font-size='90'>🧨" not in html for html in pages.values()))
 
 print(f"\nPASSED: {passed} FAILED: {failed}")
 sys.exit(1 if failed else 0)

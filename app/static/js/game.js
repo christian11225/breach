@@ -13,11 +13,12 @@ const G = {
   gridTimer: null,
   signalPlayedId: 0,
   signalPlaying: false,
+  ccSelection: [],
   packetMode: "move",
 };
 
 const TAB_NAMES = {
-  targets: "🎯 Targets", puzzle: "🧩 Puzzle", skills: "Skills",
+  targets: "🎯 Targets", puzzle: "🧩 Puzzle", skills: "📈 Skills",
   research: "🔬 Research", gear: "🎒 Gear", shop: "🛒 Shop",
   operations: "📡 Ops", help: "❓ Help",
 };
@@ -294,6 +295,7 @@ async function startPuzzle(type, targetLevel, modifierId) {
     });
     if (data.ok === false) { toast(data.error || "Cannot start.", true); return; }
     if (data.state) G.state = data.state;
+    G.ccSelection = [];
     G.signalPlayedId = 0;
     G.signalPlaying = false;
     switchTab("puzzle");
@@ -361,6 +363,7 @@ function puzzleEndPanel(a) {
 async function closePuzzle() {
   try {
     await api("/api/puzzle/abandon", "POST", {});
+    G.ccSelection = [];
     await refreshState();
     await refreshTargets();
     switchTab("targets");
@@ -376,7 +379,8 @@ function abandonPuzzle() {
 
 async function confirmAbandon() {
   hideModal();
-  await runAction("/api/puzzle/abandon", {});
+  const data = await runAction("/api/puzzle/abandon", {});
+  if (data && data.ok !== false) G.ccSelection = [];
   await refreshTargets();
   switchTab("targets");
 }
@@ -394,52 +398,91 @@ async function useConsumable(itemId) { await runAction("/api/consumable/use", { 
 
 // ---------- Code Crack ---------------------------------------------------------------
 
-function ccHistoryRow(h, idx) {
-  return "<tr><td data-label=\"#\">" + (idx + 1) + "</td>" +
-    '<td data-label="Guess" class="blue" style="letter-spacing:4px">' + esc(h.guess.join(" ")) + "</td>" +
-    '<td data-label="Exact"><span class="green">' + h.exact + "</span></td>" +
-    '<td data-label="Partial"><span class="amber">' + h.partial + "</span></td></tr>";
+function codeCrackEndPanel(a) {
+  const won = a.status === "won";
+  const code = (a.revealed_code || []).join(" ");
+  return '<div class="center mt"><p class="' + (won ? "green" : "red") +
+    '" style="font-size:1.1rem;font-weight:bold">' + (won ? "🔓 VAULT CRACKED" : "🔒 VAULT LOCKED DOWN") +
+    '</p><p class="small">The code was: <span class="blue" style="font-family:var(--mono)">' + esc(code) +
+    "</span></p>" + actionButton("close-puzzle", "Continue", {}, "primary mt") + "</div>";
 }
 
 function renderCodeCrack(a) {
-  if (a.status !== "active") return puzzleEndPanel(a);
-  let html = puzzleHeader(a);
-  html += '<div class="flex mb" style="justify-content:space-between"><span>Turns left: <span class="' +
-    (a.turns_left <= 1 ? "red" : "green") + '" style="font-size:1.1rem">' + a.turns_left + "</span> / " +
-    a.turns_max + "</span></div>";
+  if (a.status !== "active") return puzzleHeader(a) + codeCrackEndPanel(a);
+  const symbols = a.symbols_list || Array.from({ length: a.symbols }, (_, i) => String(i));
+  const history = (a.history || []).map(h =>
+    '<div class="small" style="font-family:var(--mono)"><span class="blue">' + esc(h.guess.join(" ")) +
+    '</span> → <span class="green">' + h.exact + ' exact</span> · <span class="amber">' + h.partial +
+    " partial</span></div>").join("");
+  let html = puzzleHeader(a) +
+    '<div class="small dim mb">' + a.digits + " digits · " + a.symbols + " symbols</div>" +
+    '<div class="hack-log" style="height:160px">' + (history || '<div class="dim">No guesses yet.</div>') + "</div>";
+
   const revealed = a.revealed || [];
   if (revealed.some(d => d !== null)) {
-    html += '<div class="mb"><div class="small dim mb">Known positions:</div><div class="cc-known-row">' +
+    html += '<div class="mt"><div class="small dim mb">Known positions (from hints):</div><div class="cc-known-row">' +
       revealed.map(d => '<span class="cc-known">' + (d === null ? "?" : esc(d)) + "</span>").join("") +
       "</div></div>";
   }
-  html += '<label for="cc-input">Your guess — ' + a.digits + " digits, each 0–" + (a.symbols - 1) + "</label>" +
-    '<input id="cc-input" inputmode="numeric" autocomplete="off" placeholder="' + "0".repeat(a.digits) +
-    '" maxlength="' + (a.digits * 2) + '">' +
-    actionButton("guess", "⌕ Submit guess", {}, "primary block mt") +
-    '<div class="form-error" id="cc-error"></div>' +
-    '<div class="flex mt" style="gap:6px">' + hintButton(false) + consumableButton("extra_turn", "🔁 Extra Turn", false) +
+
+  html += '<div class="mt"><div class="small dim mb">Enter ' + a.digits + " digits (symbols: " +
+    esc(symbols.join(" ")) + ')</div><div class="flex" id="cc-display"></div>' +
+    '<div class="flex mt" id="cc-symbols">' +
+    symbols.map(sym => actionButton("cc-pick", esc(sym), { symbol: sym }, "small", false)).join("") +
+    actionButton("cc-clear", "Clear", {}, "small danger") +
+    actionButton("guess", "Guess ▸", {}, "small primary") + "</div>" +
+    '<div class="small dim mt">Attempts: ' + (a.turns_max - a.turns_left) + "/" + a.turns_max +
+    " · " + a.turns_left + " left</div></div>";
+  html += '<div class="flex mt" style="gap:6px">' + hintButton(false) +
+    consumableButton("extra_turn", "🔁 Extra Turn", false) +
     consumableButton("overclock", "🧨 Overclock", false) + "</div>";
-  if (a.history && a.history.length) {
-    html += '<div class="mt"><div class="small dim mb">Previous guesses — <span class="green">exact</span> = right place, <span class="amber">partial</span> = wrong place:</div>' +
-      '<div style="overflow-x:auto"><table class="admin"><thead><tr><th>#</th><th>Guess</th><th>Exact</th><th>Partial</th></tr></thead><tbody>' +
-      a.history.map(ccHistoryRow).join("") + "</tbody></table></div></div>";
-  }
   html += '<div class="center mt">' + actionButton("abandon", "Abandon", {}, "small danger") + "</div>";
   return html;
 }
 
-async function submitGuess() {
-  const a = G.state.active;
-  if (!a || a.type !== "code_crack") return;
-  const digits = $("cc-input").value.replace(/[^0-9]/g, "").split("");
-  const err = $("cc-error");
-  if (digits.length !== a.digits) { err.textContent = "Enter exactly " + a.digits + " digits."; return; }
-  if (digits.some(d => Number(d) > a.symbols - 1)) {
-    err.textContent = "Only digits 0–" + (a.symbols - 1) + " are valid."; return;
+function renderCcDisplay() {
+  const display = $("cc-display");
+  if (!display) return;
+  const active = G.state && G.state.active;
+  const digits = active && active.type === "code_crack" ? active.digits : 4;
+  const selected = G.ccSelection.map(sym =>
+    '<span class="tag blue" style="font-size:1rem;padding:4px 10px">' + esc(sym) + "</span>").join("");
+  display.innerHTML = selected || '<span class="dim small">' +
+    esc(Array(digits).fill("_").join(" ")) + "</span>";
+}
+
+function ccPick(sym) {
+  const active = G.state && G.state.active;
+  if (!active || active.type !== "code_crack" || active.status !== "active") return;
+  if (G.ccSelection.length < active.digits) {
+    G.ccSelection.push(String(sym));
+    renderCcDisplay();
   }
-  err.textContent = "";
-  await runAction("/api/puzzle/guess", { guess: digits });
+}
+
+function ccClear() {
+  G.ccSelection = [];
+  renderCcDisplay();
+}
+
+async function submitGuess() {
+  const active = G.state && G.state.active;
+  if (!active || active.type !== "code_crack" || active.status !== "active") return;
+  const digits = G.ccSelection.slice();
+  if (digits.length !== active.digits) {
+    toast("Enter exactly " + active.digits + " digits.", true);
+    return;
+  }
+  if (digits.some(d => Number(d) > active.symbols - 1)) {
+    toast("Only digits 0–" + (active.symbols - 1) + " are valid.", true);
+    return;
+  }
+  try {
+    const data = await api("/api/puzzle/guess", "POST", { guess: digits });
+    // Clear only after an accepted guess. Renders and failed actions preserve the selection.
+    if (data.ok === true) G.ccSelection = [];
+    applyResult(data);
+  } catch (e) { toast(e.message, true); }
 }
 
 // ---------- Grid Breach ---------------------------------------------------------------
@@ -685,11 +728,16 @@ function renderPuzzle() {
   const a = s && s.active;
   if (!a) {
     stopGridTimer();
+    G.ccSelection = [];
     container.innerHTML = '<p class="dim">No active puzzle. Pick a target first.</p>' +
       actionButton("go-targets", "→ Browse targets", {}, "primary mt");
     return;
   }
-  if (a.type === "code_crack") { stopGridTimer(); container.innerHTML = renderCodeCrack(a); }
+  if (a.type === "code_crack") {
+    stopGridTimer();
+    container.innerHTML = renderCodeCrack(a);
+    renderCcDisplay();
+  }
   else if (a.type === "grid_breach") container.innerHTML = renderGridBreach(a);
   else if (a.type === "signal_sequence") {
     stopGridTimer();
@@ -901,6 +949,7 @@ async function startDaily() {
     const data = await api("/api/daily/start", "POST", {});
     if (data.ok === false) { toast(data.error, true); return; }
     if (data.state) G.state = data.state;
+    G.ccSelection = [];
     G.signalPlayedId = 0;
     switchTab("puzzle");
     render();
@@ -911,6 +960,7 @@ async function startMainframe() {
     const data = await api("/api/mainframe/start", "POST", {});
     if (data.ok === false) { toast(data.error, true); return; }
     if (data.state) G.state = data.state;
+    G.ccSelection = [];
     G.signalPlayedId = 0;
     switchTab("puzzle");
     render();
@@ -1033,6 +1083,8 @@ async function handleAction(el) {
   if (action === "start") return startPuzzle(d.type, Number(d.level), d.modifier);
   if (action === "reroll") return rerollBoard();
   if (action === "scan") return scanTarget(d.key);
+  if (action === "cc-pick") return ccPick(d.symbol);
+  if (action === "cc-clear") return ccClear();
   if (action === "guess") return submitGuess();
   if (action === "cell") return cellClick(Number(d.r), Number(d.c));
   if (action === "signal") return signalInput(Number(d.value));
@@ -1085,8 +1137,8 @@ async function boot() {
     if (event.target === $("modal-backdrop")) hideModal();
   });
   document.addEventListener("keydown", event => {
-    if (event.key === "Enter" && G.currentTab === "puzzle" && $("cc-input") &&
-        document.activeElement === $("cc-input")) submitGuess();
+    if (event.key === "Enter" && G.currentTab === "puzzle" && G.state.active &&
+        G.state.active.type === "code_crack") submitGuess();
   });
 
   await refreshContent();
