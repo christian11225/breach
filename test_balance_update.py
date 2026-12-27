@@ -490,6 +490,12 @@ check("Slots frontend has three animated reels sequential stops and a double-cli
 check("Slots UI explains that only three center symbols pay and pairs do not",
       "CENTER PAYLINE" in html and "A pair does not pay" in js
       and "Only three identical symbols" in html and "result.payline" in js)
+check("Slots stakes are side-by-side buttons with comparison details below",
+      'class="slots-bet-grid"' in js and 'class="slots-bet-details"' in js
+      and js.index('class="slots-bet-grid"') < js.index('class="slots-bet-details"')
+      and "data-slot-detail-id" in js
+      and ".slots-bet-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));" in css
+      and "@media (max-width: 700px)" in css)
 check("Circuit Route frontend exposes powered links and fixed endpoints",
       all(marker in js for marker in ("function circuitDirections", "data-powered=", "data-links=",
                                       "data-fixed=", "fixed_endpoints", "a.connected", "a.link_count",

@@ -1167,19 +1167,37 @@ function renderSlots() {
   renderSlotMachine();
   const bets = G.content ? (G.content.gokast_bets || []) : [];
   const tracking = s.gokast || { plays: 0, jackpots: 0, wagered: 0 };
-  let html = '<p class="small dim">Spins: ' + (tracking.plays || 0) + " · Jackpots: " +
+  const buttons = bets.map(bet => {
+    const shortName = bet.name.replace(/ Slots$/, "");
+    const label = '<span class="slots-bet-name">▶ ' + esc(shortName) + '</span>' +
+      '<span class="slots-bet-price">' + fmt(bet.price) + " cr</span>";
+    return '<div class="slots-bet-choice" data-slot-bet-id="' + esc(bet.id) + '">' +
+      actionButton("slots", label, { id: bet.id }, "primary slots-bet",
+        s.resources.credits < bet.price || G.gokastPlaying) + "</div>";
+  }).join("");
+  const details = bets.map(bet => {
+    const odd = key => esc(String(bet.odds[key] === undefined ? 0 : bet.odds[key])) + "%";
+    const gearKey = Object.keys(bet.odds).find(key => key.startsWith("gear_"));
+    const gearName = gearKey ? gearKey.replace("gear_", "") + " gear" : "Gear";
+    const gearLabel = gearName.charAt(0).toUpperCase() + gearName.slice(1);
+    return '<div class="slots-bet-detail" data-slot-detail-id="' + esc(bet.id) + '">' +
+      '<div class="slots-bet-detail-title"><span>' + esc(bet.icon) + " " + esc(bet.name) + "</span><span>" +
+      fmt(bet.price) + " cr</span></div>" +
+      '<div class="slots-bet-detail-rows">' +
+      "<span>Small prize</span><b>" + fmt(bet.consolation_credits) + " cr · " + odd("consolation") + "</b>" +
+      "<span>Stake back</span><b>" + odd("break_even") + "</b>" +
+      "<span>Jackpot</span><b>" + odd("jackpot") + " · " + fmt(bet.jackpot_credits) + " cr + " +
+      fmt(bet.jackpot_data) + " data + " + esc(String(bet.jackpot_crypto)) + " crypto</b>" +
+      "<span>" + esc(gearLabel) + "</span><b>" + (gearKey ? odd(gearKey) : "—") + "</b>" +
+      "<span>No prize</span><b>" + odd("nothing") + "</b>" +
+      "</div></div>";
+  }).join("");
+  let html = '<div class="slots-bet-grid" role="group" aria-label="Choose a stake">' + buttons + "</div>" +
+    '<div class="slots-compare-heading">// STAKE DIFFERENCES</div>' +
+    '<div class="slots-bet-details">' + details + "</div>" +
+    '<p class="small dim slots-tracking">Spins: ' + (tracking.plays || 0) + " · Jackpots: " +
     (tracking.jackpots || 0) + " · Total wagered: " + fmt(tracking.wagered || 0) + " cr</p>";
   if (G.puzzleFilter) html += '<p class="small dim">Slots have random rewards and are not affected by puzzle filters.</p>';
-  bets.forEach(bet => {
-    html += '<div class="card" data-slot-bet-id="' + esc(bet.id) + '"><div class="row"><span class="title">' +
-      esc(bet.icon) + " " + esc(bet.name) + '</span><span class="tag amber">' + fmt(bet.price) + " cr</span></div>" +
-      '<div class="desc">' + esc(bet.desc) + "</div>" +
-      '<div class="small dim">Odds: ' + esc(slotOddsText(bet)) + "</div>" +
-      '<div class="small amber">Jackpot: ' + fmt(bet.jackpot_credits) + " cr + " + fmt(bet.jackpot_data) +
-      " data + " + bet.jackpot_crypto + " crypto</div>" +
-      '<div class="row mt">' + actionButton("slots", "Spin · " + fmt(bet.price) + " cr", { id: bet.id },
-        "small primary slots-bet", s.resources.credits < bet.price || G.gokastPlaying) + "</div></div>";
-  });
   $("slots-list").innerHTML = html;
 
   const symbols = slotSymbols();

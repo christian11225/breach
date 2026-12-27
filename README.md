@@ -35,7 +35,7 @@ In Circuit Route, SOURCE and SINK are fixed endpoints: they never rotate and acc
 
 ## Slots
 
-Slots has its own desktop and mobile-menu tab. Each spin shows three reels with three symbols and stops the reels one after another. The server generates and validates the final reels before charging the stake; only three identical symbols on the highlighted center payline pay. Pairs and matches on the outer rows do not pay. Stakes, odds and prizes are public, and reduced-motion preferences are respected.
+Slots has its own desktop and mobile-menu tab. Three compact stake buttons sit side by side, with a direct comparison of prizes, odds and gear chances below them. Each spin shows three reels with three symbols and stops the reels one after another. The server generates and validates the final reels before charging the stake; only three identical symbols on the highlighted center payline pay. Pairs and matches on the outer rows do not pay. Stakes, odds and prizes are public, and reduced-motion preferences are respected.
 
 ## Progression and operations
 
@@ -69,7 +69,7 @@ Open http://localhost:8097. The first admin is created from the environment on f
 ```bash
 venv/bin/python test_breach.py                 # original end-to-end regression: 90 checks
 venv/bin/python test_expansion.py              # full expansion integration: 141 checks
-venv/bin/python test_balance_update.py         # timer/hint/Slots/settlement: 80 checks
+venv/bin/python test_balance_update.py         # timer/hint/Slots/settlement: 81 checks
 venv/bin/python test_puzzle_signal_logic.py    # Signal/Logic modules: 166 checks
 venv/bin/python test_puzzle_circuit_packet.py  # Circuit/Packet modules: 13 unittest cases
 ```
