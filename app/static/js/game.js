@@ -41,12 +41,12 @@ const PUZZLE_COLORS = {
   packet_path: "#ff8a50",
 };
 const FERNANDA_PUZZLE_COLORS = {
-  code_crack: "#4f7fc4",
-  grid_breach: "#8a63c9",
-  signal_sequence: "#c65f7d",
-  circuit_route: "#b07a2a",
-  logic_lock: "#8556b3",
-  packet_path: "#3f8390",
+  code_crack: "#305d86",
+  grid_breach: "#2f6f57",
+  signal_sequence: "#8a3f60",
+  circuit_route: "#8a4b24",
+  logic_lock: "#5d469c",
+  packet_path: "#2f6068",
 };
 
 const SLOT_FALLBACK_SYMBOLS = {
@@ -330,7 +330,7 @@ function targetCard(t) {
   const level = G.state.resources.level;
   const ahead = t.target_level - level;
   const aheadText = ahead > 0 ? " (+" + ahead + ")" : ahead < 0 ? " (" + (-ahead) + ")" : " (your level)";
-  let html = '<div class="card' + (t.locked ? " locked" : "") + '">' +
+  let html = '<div class="card' + (t.locked ? " locked" : "") + '" data-puzzle="' + esc(t.type) + '">' +
     '<div class="row"><span class="title">' + esc(t.icon) + " " + esc(t.name) + " · lv " + t.target_level + "</span>" +
     (t.locked ? '<span class="tag amber">locked</span>' : riskTag(t.risk)) + "</div>" +
     '<div class="desc">' + esc(t.desc) + "</div>" +
@@ -380,7 +380,7 @@ function renderTargets() {
   }
   container.innerHTML = available.map(type => {
     const list = groups[type];
-    return '<h3 class="target-group" id="target-group-' + esc(type) + '">' +
+    return '<h3 class="target-group" data-puzzle="' + esc(type) + '" id="target-group-' + esc(type) + '">' +
       esc(list[0].icon) + " " + esc(list[0].name) + "</h3>" +
       list.map(targetCard).join("");
   }).join("");
