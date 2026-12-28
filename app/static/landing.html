@@ -7,24 +7,50 @@
 <link rel="stylesheet" href="/static/css/style.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💻</text></svg>">
 <style>
-  .hero { text-align: center; padding: 6vh 0 4vh; }
-  .hero h1 { color: var(--green); font-size: 2.4rem; letter-spacing: 8px; }
-  .hero .tagline { color: var(--text-dim); margin-top: 10px; font-size: 0.9rem; }
+  .hero { text-align: center; padding: 3vh 0 2vh; }
+  .hero h1 { color: var(--green); font-size: 2.1rem; letter-spacing: 5px; }
+  .hero .tagline { color: var(--text-dim); margin-top: 6px; font-size: 0.82rem; }
   .hero .cursor { animation: blink 1s step-end infinite; }
-  .game-cards { display: grid; gap: 12px; grid-template-columns: 1fr; margin: 20px 0; }
+  .hero-login { display: block; max-width: 360px; margin: 16px auto 0; text-align: center; }
+  .hero-invite { margin-top: 6px; font-size: 0.68rem; }
+  .game-cards { display: grid; gap: 10px; grid-template-columns: 1fr; margin: 14px 0; }
   @media (min-width: 700px) { .game-cards { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 480px) {
+    .hero { padding: 20px 0 14px; }
+    .hero h1 { font-size: 1.8rem; letter-spacing: 4px; }
+    .hero .tagline { font-size: 0.72rem; }
+    .hero-login { margin-top: 12px; }
+  }
 </style>
+<script src="/static/js/theme.js"></script>
 </head>
 <body>
 <div id="app">
   <div class="hero">
     <h1>BREACH<span class="cursor">▌</span></h1>
     <div class="tagline">// a puzzle hacker game · identify yourself, operator</div>
+    <a id="hero-login" href="/login" class="btn primary block hero-login">→ Login / accept an invite</a>
+    <p class="small dim center hero-invite">Accounts are invite-only. Ask an admin for an invite link.</p>
+  </div>
+
+  <div class="panel theme-choice-panel">
+    <h2>// CHOOSE YOUR INTERFACE</h2>
+    <p class="small dim">Hacker is the default; Fernanda is light pastel. Your choice is remembered and synced after login.</p>
+    <div class="theme-choice-grid" role="group" aria-label="Choose a visual theme">
+      <button type="button" class="theme-choice" data-theme-choice="hacker" aria-pressed="true">
+        <span class="theme-swatch hacker-swatch" aria-hidden="true"></span>
+        <span><b>Hacker</b><small>Dark terminal · default</small></span>
+      </button>
+      <button type="button" class="theme-choice" data-theme-choice="fernanda" aria-pressed="false">
+        <span class="theme-swatch fernanda-swatch" aria-hidden="true"></span>
+        <span><b>Fernanda</b><small>Light pastel</small></span>
+      </button>
+    </div>
   </div>
 
   <div class="panel" style="border-color:var(--green-dim)">
     <h2>// WHAT IS BREACH?</h2>
-    <p class="small">Breach is a <b>browser strategy/puzzle game</b> with a hacker theme.
+    <p class="small">Breach is a <b>browser strategy/puzzle game</b> with selectable visual themes.
     No mindless clicking: every target is a <b>real puzzle</b> you solve before your turns or
     time run out. Solve puzzles → earn credits, XP and loot → level up → take on harder targets.
     Levels are infinite.</p>
@@ -57,8 +83,6 @@
     <p class="small dim">High-level targets can be intentionally impossible or leave no spare moves at low levels: your budget grows with
     your own level, skills and rare permanent gear. <b>Credits</b> buy supplies, <b>data</b> unlocks Research,
     and <b>crypto</b> buys loot crates. Also included: modifiers, daily challenges, Mainframe bosses and mastery titles.</p>
-    <a href="/login" class="btn primary block mt" style="display:block;text-align:center">→ Login / accept an invite</a>
-    <p class="small dim center mt">Accounts are invite-only. Ask an admin for an invite link.</p>
   </div>
 </div>
 </body>

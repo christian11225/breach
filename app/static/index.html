@@ -6,6 +6,7 @@
 <title>Breach</title>
 <link rel="stylesheet" href="/static/css/style.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💻</text></svg>">
+<script src="/static/js/theme.js"></script>
 </head>
 <body>
 <div id="app">
@@ -17,6 +18,15 @@
       <a href="#" id="logout-btn" style="font-size:0.75rem">[logout]</a>
     </div>
   </header>
+
+  <div class="game-theme-bar">
+    <label for="theme-select">Interface</label>
+    <select id="theme-select" aria-label="Visual theme">
+      <option value="hacker">Hacker</option>
+      <option value="fernanda">Fernanda</option>
+    </select>
+    <span class="dim small">saved to your account</span>
+  </div>
 
   <div class="mobile-nav" id="mobile-nav">
     <button class="hamburger" id="hamburger-btn" data-action="toggle-menu" aria-label="Open menu" aria-expanded="false">☰</button>
@@ -308,7 +318,8 @@
         <ul>
           <li><b>Daily Challenge:</b> players at the same level receive the same fixed-seed puzzle each UTC day. Finish it for a score plus bonus data and crypto; the leaderboard compares scores. A completed daily cannot be farmed repeatedly.</li>
           <li><b>Mainframe:</b> unlocks at player level 5. It is a two-stage boss operation with multiplied final rewards and one attempt per UTC day. Hint usage carries from the first stage into the second.</li>
-          <li><b>Mastery:</b> solving 10, 50 and 100 puzzles of one type unlocks mastery rewards and titles. Open Gear to select an unlocked title or cosmetic theme.</li>
+          <li><b>Mastery:</b> solving 10, 50 and 100 puzzles of one type unlocks mastery rewards and titles. Open Gear to select an unlocked title.</li>
+          <li><b>Interface themes:</b> Hacker is the default dark terminal and Fernanda is a light pastel alternative. Choose one on the homepage before login or with the Interface selector at the top of the game. The choice is saved to your account. Amber, Blue and Violet are cosmetic crate rewards: they stay locked until owned, then appear in the same selector.</li>
           <li><b>Skills and Research:</b> Skills improve specific budgets or utility; Specialist improves only your chosen puzzle type. Research spends data on one-time unlocks and capped repeatable ranks with rising costs and level requirements. A full skill respec refunds skill points for data.</li>
           <li><b>Targets:</b> use Reroll board to replace the available random targets for data. Higher target levels are not automatically better: choose one your current budget can realistically solve.</li>
         </ul></div>

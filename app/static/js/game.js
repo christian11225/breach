@@ -40,6 +40,14 @@ const PUZZLE_COLORS = {
   logic_lock: "#b18cff",
   packet_path: "#ff8a50",
 };
+const FERNANDA_PUZZLE_COLORS = {
+  code_crack: "#6f96c9",
+  grid_breach: "#55a87e",
+  signal_sequence: "#c77da9",
+  circuit_route: "#c49a4a",
+  logic_lock: "#9578bd",
+  packet_path: "#c77e5d",
+};
 
 const SLOT_FALLBACK_SYMBOLS = {
   cherry: { icon: "🍒", name: "Cherry", outcome: "consolation" },
@@ -223,14 +231,37 @@ function renderOnboarding() {
 }
 
 function applyTheme() {
-  const s = G.state;
-  document.body.classList.remove("theme-amber", "theme-blue", "theme-violet");
-  if (!s) return;
-  const themes = (s.cosmetics || []).filter(id => id.indexOf("theme_") === 0);
-  if (themes.length) {
-    const latest = themes[themes.length - 1].replace("_", "-");
-    document.body.classList.add(latest);
+  const selected = G.state && G.state.theme ? G.state.theme : "hacker";
+  if (window.BreachTheme) window.BreachTheme.store(selected);
+  else {
+    document.documentElement.dataset.theme = selected;
+    document.body.classList.remove("theme-hacker", "theme-fernanda", "theme-amber", "theme-blue", "theme-violet");
+    if (selected !== "hacker") document.body.classList.add("theme-" + selected.replace("theme_", ""));
   }
+  renderThemePicker();
+}
+
+function renderThemePicker() {
+  const select = $("theme-select");
+  if (!select || !G.state) return;
+  const fallback = [
+    { id: "hacker", name: "Hacker", core: true },
+    { id: "fernanda", name: "Fernanda", core: true },
+    { id: "theme_amber", name: "Amber", core: false },
+    { id: "theme_blue", name: "Blue", core: false },
+    { id: "theme_violet", name: "Violet", core: false },
+  ];
+  const themes = G.content && Array.isArray(G.content.themes) ? G.content.themes : fallback;
+  const owned = G.state.cosmetics || [];
+  const selected = G.state.theme || "hacker";
+  select.innerHTML = themes.map(theme => {
+    const locked = !theme.core && !owned.includes(theme.id);
+    return '<option value="' + esc(theme.id) + '" data-theme-option="' + esc(theme.id) + '"' +
+      (locked ? " disabled" : "") + ">" + (locked ? "🔒 " : "") + esc(theme.name) +
+      (locked ? " (locked)" : "") + "</option>";
+  }).join("");
+  select.value = selected;
+  select.title = "Hacker and Fernanda are always available. Cosmetic themes unlock through crates.";
 }
 
 function render() {
@@ -915,12 +946,18 @@ function renderPuzzle() {
 
 // ---------- skills ----------------------------------------------------------------------
 
+function puzzleColor(ptype) {
+  const fernanda = document.documentElement.dataset.theme === "fernanda";
+  const palette = fernanda ? FERNANDA_PUZZLE_COLORS : PUZZLE_COLORS;
+  return palette[ptype] || (fernanda ? "#6f6678" : "#6a8a6a");
+}
+
 function puzzleDot(ptype) {
   const def = G.content && G.content.puzzle_types ? G.content.puzzle_types[ptype] : null;
   if (!def) return "";
   const name = def.name || ptype;
   return '<span class="puzzle-dot" data-puzzle="' + esc(ptype) + '" style="--puzzle-color:' +
-    esc(PUZZLE_COLORS[ptype] || "#6a8a6a") + '" role="img" aria-label="' + esc(name) +
+    esc(puzzleColor(ptype)) + '" role="img" aria-label="' + esc(name) +
     '" title="' + esc(name) + '"></span>';
 }
 
@@ -952,7 +989,7 @@ function renderPuzzleLegend(id) {
       return '<button type="button" class="puzzle-legend-item' + (active ? " selected" : "") +
         '" data-action="filter-puzzle" data-puzzle="' + esc(ptype) + '" aria-pressed="' + active +
         '" aria-label="Toggle filter for ' + esc(def.name) + '" title="Toggle filter for ' + esc(def.name) +
-        '" style="--puzzle-color:' + esc(PUZZLE_COLORS[ptype] || "#6a8a6a") + '">' +
+        '" style="--puzzle-color:' + esc(puzzleColor(ptype)) + '">' +
         puzzleDot(ptype) + "<span>" + esc(def.icon) + " " + esc(def.name) + "</span></button>";
     }).join("") + "</div>" +
     (selected ? '<div class="small dim puzzle-filter-status">Showing only <b>' + esc(selectedDef.name) +
@@ -1127,7 +1164,7 @@ function renderGear() {
     const owned = (s.cosmetics || []).includes(cosmetic.id);
     return '<div class="skill-row"><div><div class="sname">' + esc(cosmetic.name) + '</div><div class="sdesc">' +
       esc(cosmetic.desc) + "</div></div>" + (owned ? '<span class="tag green">owned</span>' : '<span class="tag dim">locked</span>') + "</div>";
-  }).join("") + '<p class="dim small mt">The latest unlocked theme activates automatically.</p>';
+  }).join("") + '<p class="dim small mt">Hacker and Fernanda are always available in the Interface selector at the top. Unlock cosmetic crate themes there too once owned.</p>';
 }
 
 async function toggleGear(uid) { await runAction("/api/gear/toggle", { uid }); }
@@ -1679,19 +1716,40 @@ async function boot() {
         G.state.active.type === "code_crack") submitGuess();
   });
 
+  $("theme-select").addEventListener("change", async event => {
+    const previous = G.state && G.state.theme ? G.state.theme : "hacker";
+    const next = event.target.value;
+    event.target.disabled = true;
+    const data = await runAction("/api/theme", { theme: next });
+    if (!data || data.ok === false) {
+      event.target.value = previous;
+      renderThemePicker();
+    }
+    event.target.disabled = false;
+  });
+
   await refreshContent();
-  const initial = await refreshState();
+  // A homepage choice made before login is pending in local storage. Save it
+  // before the first render and retain any puzzle settlement in that response.
+  let initial = window.BreachTheme ? await window.BreachTheme.sync() : null;
+  if (initial && initial.state) G.state = initial.state;
+  else initial = await refreshState();
   await refreshTargets();
   render();
   if (G.state.active) switchTab("puzzle");
   // A reconnect can settle a puzzle that became valid while the page was away.
   // Show that initial reward/loss just like a result received during play.
-  if (initial.reward || initial.lost || initial.daily || initial.mastery_unlocked || initial.mainframe_stage) applyResult(initial);
+  if (initial.ok === false || initial.reward || initial.lost || initial.daily || initial.mastery_unlocked || initial.mainframe_stage) {
+    initial.state = G.state; // do not revert newer target/state data from this boot
+    applyResult(initial);
+  }
   setInterval(() => {
     const previousSignature = puzzlePollSignature(G.state.active);
+    const previousTheme = G.state.theme;
     refreshState().then(data => {
       const changed = previousSignature !== puzzlePollSignature(G.state.active);
       if (data.lost || data.reward || data.daily || data.mastery_unlocked || data.mainframe_stage) { applyResult(data); return; }
+      if (previousTheme !== G.state.theme) applyTheme();
       renderResbar();
       renderPuzzleTabButton();
       if (changed && G.currentTab === "puzzle" && !G.signalPlaying) renderPuzzle();

@@ -521,7 +521,8 @@ check("Code Crack preserves history and page scroll",
       and "window.scrollTo(0, pageScroll)" in js and "cc-history-row" in js)
 check("loss and reconnect reward notifications are independent from modal display",
       "if (data.lost)" in js and "refreshState().then(data => applyResult(data))" in js
-      and "const initial = await refreshState()" in js and "initial.reward" in js
+      and "let initial = window.BreachTheme" in js and "else initial = await refreshState()" in js
+      and "initial.reward" in js and "initial.lost" in js
       and "initial.mainframe_stage" in js and "data.mainframe_stage" in js
       and "function applyStartResponse" in js and "applyStartResponse(data)" in js)
 css = open("app/static/css/style.css", encoding="utf-8").read()

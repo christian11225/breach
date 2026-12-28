@@ -12,6 +12,13 @@ Every target is a real puzzle with a limited budget. Solve puzzles to earn curre
 - **Permanent gear is rare.** It comes only from puzzle drops, crypto crates or random Slots prizes, never fixed-price sales. Duplicates convert to data.
 - **Levels are infinite.** Every level grants a skill point; the XP curve grows gradually.
 
+## Visual themes
+
+- **Hacker** is the default dark terminal theme for new visitors and existing accounts.
+- **Fernanda** is a light pastel alternative with readable dark pastel text and theme-specific puzzle colors.
+- Visitors can choose either core theme on the homepage. The browser keeps the choice locally and synchronizes it to the account after login; the in-game **Interface** selector saves it directly to the account.
+- Amber, Blue and Violet remain cosmetic crate rewards. They stay locked until owned and are then explicitly selectable in the same Interface selector; the latest unlock no longer activates automatically.
+
 ## Six puzzle types
 
 | Puzzle | Skill tested | Budget |
@@ -49,7 +56,7 @@ Slots has its own desktop and mobile-menu tab. Three compact stake buttons sit s
 - **Modifiers:** Encrypted, No Hints, Unstable, Honeypot and Bonus Objective. Unknown modifier details can be scanned with data.
 - **Daily Challenge:** a fixed-seed puzzle for players at the same level, with score bonuses and a leaderboard.
 - **Mainframe:** a two-stage boss operation from level 5, with multiplied final rewards and one attempt per UTC day. Hint usage carries across both stages.
-- **Mastery:** 10/50/100 solves per puzzle type grant data, crypto and selectable titles. Crates can also unlock cosmetic terminal themes.
+- **Mastery:** 10/50/100 solves per puzzle type grant data, crypto and selectable titles. Crates can also unlock cosmetic terminal themes for the Interface selector.
 
 ## Accounts and security
 
@@ -79,6 +86,7 @@ venv/bin/python test_balance_update.py         # timer/hint/Slots/settlement: 96
 venv/bin/python test_research_upgrades.py      # Research ranks/effects/migration: 63 checks
 venv/bin/python test_puzzle_signal_logic.py    # Signal/Logic modules: 166 checks
 venv/bin/python test_puzzle_circuit_packet.py  # Circuit/Packet modules: 15 unittest cases
+venv/bin/python test_themes.py                 # theme state/API/UI: 62 checks
 ```
 
 The frontend is vanilla JS/CSS with no build step. Python and JavaScript syntax checks are run before deployment.

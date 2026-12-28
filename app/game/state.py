@@ -31,6 +31,7 @@ def default_state() -> dict:
         "cosmetics": [],         # unlocked cosmetic ids
         "titles": [],            # unlocked titles
         "active_title": "",
+        "theme": "hacker",         # hacker, fernanda or an owned cosmetic theme
         # --- research and targets ---
         "research": [],          # one-time puzzle/modifier/blueprint ids
         "research_ranks": {},    # repeatable research_id -> current rank
@@ -64,6 +65,14 @@ def migrate(state: dict) -> dict:
     base = default_state()
     for k, v in base.items():
         state.setdefault(k, v)
+    if not isinstance(state.get("cosmetics"), list):
+        state["cosmetics"] = []
+    valid_themes = {"hacker", "fernanda", "theme_amber", "theme_blue", "theme_violet"}
+    theme = state.get("theme")
+    if not isinstance(theme, str) or theme not in valid_themes or (
+        theme.startswith("theme_") and theme not in state["cosmetics"]
+    ):
+        state["theme"] = "hacker"
     if not isinstance(state.get("research"), list):
         state["research"] = []
     else:

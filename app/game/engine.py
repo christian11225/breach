@@ -1088,3 +1088,25 @@ def set_title(state: dict, title: str) -> dict:
         return {"ok": False, "error": "Title not unlocked."}
     state["active_title"] = title
     return {"ok": True, "title": title}
+
+
+# --- visual themes ---------------------------------------------------------------
+
+def selected_theme(state: dict) -> str:
+    theme = state.get("theme", "hacker")
+    if not isinstance(theme, str):
+        return "hacker"
+    if theme in content.CORE_THEMES:
+        return theme
+    if theme in content.COSMETIC_THEMES and theme in state.get("cosmetics", []):
+        return theme
+    return "hacker"
+
+
+def set_theme(state: dict, theme: str) -> dict:
+    if not isinstance(theme, str) or (theme not in content.CORE_THEMES and theme not in content.COSMETIC_THEMES):
+        return {"ok": False, "error": "Unknown theme."}
+    if theme in content.COSMETIC_THEMES and theme not in state.get("cosmetics", []):
+        return {"ok": False, "error": "Theme not unlocked."}
+    state["theme"] = theme
+    return {"ok": True, "theme": selected_theme(state)}

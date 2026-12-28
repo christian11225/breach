@@ -369,6 +369,16 @@ COSMETICS = [
     {"id": "theme_violet", "type": "theme", "name": "Violet Terminal", "desc": "A violet interface accent."},
 ]
 
+# Core visual themes are always available. Cosmetic themes remain crate rewards.
+CORE_THEMES = {
+    "hacker": {"id": "hacker", "name": "Hacker", "desc": "The original dark terminal theme.", "core": True},
+    "fernanda": {"id": "fernanda", "name": "Fernanda", "desc": "A light pastel theme.", "core": True},
+}
+COSMETIC_THEMES = {
+    item["id"]: {"id": item["id"], "name": item["name"].replace(" Terminal", ""), "desc": item["desc"], "core": False}
+    for item in COSMETICS if item["type"] == "theme"
+}
+
 # --- mastery ---------------------------------------------------------------------
 MASTERY_TIERS = [
     {"count": 10, "data": 100, "crypto": 0, "suffix": "Initiate"},

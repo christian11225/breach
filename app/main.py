@@ -311,6 +311,7 @@ def public_state(state: dict, user: dict) -> dict:
         "cosmetics": state.get("cosmetics", []),
         "titles": state.get("titles", []),
         "active_title": state.get("active_title", ""),
+        "theme": engine.selected_theme(state),
         "mastery": state.get("mastery", []),
         "crate_pity": state.get("crate_pity", {}),
         "gokast": state.get("gokast", {"plays": 0, "jackpots": 0, "wagered": 0}),
@@ -706,6 +707,7 @@ def api_content(user: dict = Depends(full_user)):
         "slot_symbols": content.SLOT_SYMBOLS,
         "slot_reel_symbols": content.SLOT_REEL_SYMBOLS,
         "cosmetics": content.COSMETICS,
+        "themes": list(content.CORE_THEMES.values()) + list(content.COSMETIC_THEMES.values()),
         "mastery_tiers": content.MASTERY_TIERS,
         "max_target_ahead": MAX_TARGET_AHEAD,
     }
@@ -952,6 +954,15 @@ class TitleBody(BaseModel):
 @app.post("/api/title")
 def api_title(body: TitleBody, user: dict = Depends(full_user)):
     return with_state(user, lambda s: engine.set_title(s, body.title))
+
+
+class ThemeBody(BaseModel):
+    theme: str = "hacker"
+
+
+@app.post("/api/theme")
+def api_theme(body: ThemeBody, user: dict = Depends(full_user)):
+    return with_state(user, lambda s: engine.set_theme(s, body.theme))
 
 
 def _public_daily(state: dict) -> dict:
