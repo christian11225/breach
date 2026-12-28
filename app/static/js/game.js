@@ -330,7 +330,7 @@ function targetCard(t) {
   const level = G.state.resources.level;
   const ahead = t.target_level - level;
   const aheadText = ahead > 0 ? " (+" + ahead + ")" : ahead < 0 ? " (" + (-ahead) + ")" : " (your level)";
-  let html = '<div class="card' + (t.locked ? " locked" : "") + '" data-puzzle="' + esc(t.type) + '">' +
+  let html = '<div class="card' + (t.locked ? " locked" : "") + '">' +
     '<div class="row"><span class="title">' + esc(t.icon) + " " + esc(t.name) + " · lv " + t.target_level + "</span>" +
     (t.locked ? '<span class="tag amber">locked</span>' : riskTag(t.risk)) + "</div>" +
     '<div class="desc">' + esc(t.desc) + "</div>" +
@@ -380,7 +380,7 @@ function renderTargets() {
   }
   container.innerHTML = available.map(type => {
     const list = groups[type];
-    return '<h3 class="target-group" data-puzzle="' + esc(type) + '" id="target-group-' + esc(type) + '">' +
+    return '<h3 class="target-group" id="target-group-' + esc(type) + '">' +
       esc(list[0].icon) + " " + esc(list[0].name) + "</h3>" +
       list.map(targetCard).join("");
   }).join("");

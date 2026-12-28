@@ -235,7 +235,9 @@ check("puzzle instructions remain correct when theme colors change",
           "green cells are powered", "SOURCE is green"))
       and "Cell colors vary by interface theme" in index
       and "exact colors vary by interface theme" in index
-      and index.count("card colors identify the puzzle type") == 2
+      and "card colors identify the puzzle type" not in index
+      and "All target cards and jump buttons use the same Targets color." in index
+      and "Each screen has one fixed color" in index
       and "all cells must be shut" in game_js)
 check("game uses the explicit picker, authenticated API and pending boot sync",
       "function renderThemePicker" in game_js and 'runAction("/api/theme"' in game_js
@@ -255,60 +257,88 @@ puzzle_palette = {
     "logic_lock": ("#5d469c", "#f1edff", "#9b87d8"),
     "packet_path": ("#2f6068", "#e5f4f3", "#6fa8ad"),
 }
+screen_palette = {
+    "targets": ("#2f6f57", "#e4f4eb", "#f2fbf5", "#d7efe0"),
+    "puzzle": ("#305d86", "#eaf4ff", "#f5f9ff", "#dcefff"),
+    "skills": ("#5d469c", "#f1edff", "#f8f5ff", "#e9e0ff"),
+    "research": ("#8a4b24", "#fff1e5", "#fff8f1", "#ffe7d2"),
+    "gear": ("#2f6068", "#e5f4f3", "#f2faf9", "#d7eeee"),
+    "shop": ("#8a3f60", "#f9dce7", "#fdf0f5", "#f6d2e1"),
+    "slots": ("#6f5412", "#fff7d6", "#fffdf4", "#fff3c4"),
+    "operations": ("#305d86", "#eaf4ff", "#f5f9ff", "#dcefff"),
+    "help": ("#4f6f2f", "#f1f8e8", "#f8fcf3", "#e5f2d5"),
+}
+
+
+def fernanda_rule(selector):
+    start = css.index(selector)
+    return css[start:css.index("}", start)]
+
 
 check("original Hacker root palette remains the default",
       css.index("--bg: #0a0e0a;") < css.index('html[data-theme="fernanda"]')
       and "--green: #33ff66;" in css[:css.index('html[data-theme="fernanda"]')])
-check("Fernanda defines a complete blue-white and golden palette",
+check("Fernanda defines a warm multicolor base and readable neutral text",
       all(marker in css for marker in (
-          'html[data-theme="fernanda"]', "color-scheme: light", "--bg: #f7fafc;",
-          "--bg-panel: #fffdf8;", "--green: #2f6f57;", "--text: #34304a;",
-          "--text-dim: #596575;", "--panel-accent: #35648c;")))
-check("Fernanda panels use one consistent neutral blue-white identity",
-      "html[data-theme=\"fernanda\"] .panel:nth-of-type" not in css
-      and "border-color: var(--panel-edge) !important;" in css
-      and "border-top-color: var(--panel-accent) !important;" in css
-      and "html[data-theme=\"fernanda\"] .panel h2 { color: var(--panel-accent) !important; }" in css)
-check("Fernanda puzzle types have fixed colors on homepage, targets and navigation",
-      "html[data-theme=\"fernanda\"] .card:nth-child" not in css
-      and "--card-edge: #c0dcf0;\n  background: #ffffff;" in css
-      and "data-puzzle=\"" in landing
-      and "data-puzzle=\"' + esc(t.type)" in game_js
-      and "data-puzzle=\"' + esc(type)" in game_js
-      and all(f'data-puzzle="{name}"' in landing
-              and f'.game-cards .card[data-puzzle="{name}"]' in css
-              and f'.target-jump-btn[data-type="{name}"]' in css
-              and f'.target-group[data-puzzle="{name}"]' in css
-              and f'--puzzle-bg: {background}; --puzzle-edge: {edge}; --puzzle-accent: {accent};' in css
-              for name, (accent, background, edge) in puzzle_palette.items()))
+          'html[data-theme="fernanda"]', "color-scheme: light", "--bg: #fbf7f2;",
+          "--bg-panel: #fff7d6;", "--green: #2f6f57;", "--text: #3d3545;",
+          "--text-dim: #625d6b;", "--panel-accent: #6f5412;",
+          "rgba(199,125,169,0.14)")))
+check("every Fernanda game screen has one fixed palette and matching active tab",
+      all(f'html[data-theme="fernanda"] #tab-{name} {{' in css
+          and f'--bg-panel: {panel}; --bg-panel2: {card};' in fernanda_rule(
+              f'html[data-theme="fernanda"] #tab-{name} {{')
+          and f'--panel-accent: {accent};' in fernanda_rule(
+              f'html[data-theme="fernanda"] #tab-{name} {{')
+          and f'--button-bg: {button};' in fernanda_rule(
+              f'html[data-theme="fernanda"] #tab-{name} {{')
+          and f'.tabs button[data-tab="{name}"].active' in css
+          for name, (accent, panel, card, button) in screen_palette.items()))
+check("Fernanda panels, cards and buttons inherit their screen palette",
+      all(marker in css for marker in (
+          "html[data-theme=\"fernanda\"] .panel {\n  background: var(--bg-panel);",
+          "html[data-theme=\"fernanda\"] .card {\n  background: var(--bg-panel2);",
+          "html[data-theme=\"fernanda\"] button.btn,\nhtml[data-theme=\"fernanda\"] .btn {\n  background: var(--button-bg);",
+          "color: var(--button-accent);",
+          "html[data-theme=\"fernanda\"] .tab-page .card .title")))
+check("targets, jump buttons and homepage cards have no puzzle or positional color variation",
+      "data-puzzle=" not in landing
+      and "data-puzzle=\"' + esc(t.type)" not in game_js
+      and "data-puzzle=\"' + esc(type)" not in game_js
+      and all(marker not in css for marker in (
+          ".target-jump-btn[data-type", ".game-cards .card[data-puzzle",
+          "#targets-list .card[data-puzzle", ".target-group[data-puzzle"))
+      and 'html[data-theme="fernanda"] .game-cards {' in css
+      and 'html[data-theme="fernanda"] .target-jump-nav,' in css
+      and 'data-action="filter-puzzle" data-puzzle=' in game_js)
 check("all Fernanda resources share one golden surface and value color",
       "html[data-theme=\"fernanda\"] .res:nth-child" not in css
       and "--res-edge: #e3d28a;\n  --res-accent: #6f5412;\n  background: #fff7d6;" in css
       and "html[data-theme=\"fernanda\"] .res .value { color: var(--res-accent) !important; }" in css)
 fernanda_css = css.split('html[data-theme="fernanda"] {', 1)[1]
 check("Fernanda keeps sticker depth without positional color variation",
-      "box-shadow: 0 4px 0 var(--panel-edge), 0 12px 24px rgba(52,48,74,0.07);" in css
+      "box-shadow: 0 4px 0 var(--panel-edge), 0 12px 24px rgba(61,53,69,0.07);" in css
       and "box-shadow: 0 3px 0 var(--card-edge);" in css
       and "box-shadow: 0 3px 0 var(--res-edge);" in css
       and all(marker not in fernanda_css for marker in (
           ".panel:nth-of-type", ".card:nth-child", ".res:nth-child",
           ".tabs button:nth-child", ".slots-bet-detail:nth-child", ".help-term:nth-child")))
-check("Fernanda Slots details and help terms use consistent warm and sky styling",
-      "html[data-theme=\"fernanda\"] .slots-bet-detail { background: #fff8dc; border-color: #e2d18a; }" in css
-      and "html[data-theme=\"fernanda\"] .help-term { background: #edf6ff; border-color: #c0dcf0; }" in css)
-check("active Fernanda Signal Sequence text meets 4.5:1 contrast",
+check("Fernanda Slots details and help terms inherit their screen palette",
+      "html[data-theme=\"fernanda\"] .slots-bet-detail { background: var(--bg-panel2); border-color: var(--card-edge); }" in css
+      and "html[data-theme=\"fernanda\"] .help-term { background: var(--bg-panel2); border-color: var(--card-edge); }" in css
+      and "html[data-theme=\"fernanda\"] .slot-reel:not(.spinning) .slot-symbol:nth-child(2)" in css)
+check("Fernanda text on every screen, stats, buttons and signals meets 4.5:1 contrast",
       all(contrast_ratio(foreground, background) >= 4.5 for foreground, background in (
+          ("#3d3545", "#fbf7f2"), ("#625d6b", "#fbf7f2"),
+          ("#6f5412", "#fff7d6"), ("#625d6b", "#fff7d6"),
           ("#4c3b78", "#e9e0ff"), ("#8a4b24", "#ffe8d6"),
-          ("#305d86", "#dcefff"), ("#6f5412", "#fff3c4"))))
-check("Fernanda body, puzzle cards, stats and buttons meet 4.5:1 contrast",
-      all(contrast_ratio(foreground, background) >= 4.5 for foreground, background in (
-          ("#34304a", "#f7fafc"), ("#596575", "#ffffff"), ("#596575", "#fffdf8"),
-          ("#6f5412", "#fff7d6"), ("#596575", "#fff7d6"),
-          ("#305d86", "#dcefff"), ("#302645", "#a9d4f5"), ("#302645", "#b7e4d0"),
-          ("#302645", "#8fc5ef"), ("#302645", "#8fd3b6"),
-          ("#305d86", "#e2f0ff"), ("#8f3f56", "#ffe4e0"),
-          *[pair for accent, background, _ in puzzle_palette.values()
-            for pair in ((accent, background), ("#596575", background))])))
+          ("#305d86", "#dcefff"), ("#6f5412", "#fff3c4"),
+          ("#3d3545", "#c9b8f2"), ("#3d3545", "#f4c9a8"),
+          ("#3d3545", "#b9d9f5"), ("#3d3545", "#f5df8e"),
+          ("#8f3f56", "#ffe4e0"),
+          *[pair for accent, panel, card, button in screen_palette.values()
+            for pair in ((accent, panel), (accent, card), (accent, button),
+                         ("#625d6b", panel), ("#625d6b", card))])))
 fernanda_color_block = game_js.split("const FERNANDA_PUZZLE_COLORS = {", 1)[1].split("};", 1)[0]
 check("Fernanda puzzle dots are distinct and meet 3:1 non-text contrast",
       len(set(re.findall(r'^  (?:code_crack|grid_breach|signal_sequence|circuit_route|logic_lock|packet_path): "(#[0-9a-f]{6})",$',

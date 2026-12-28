@@ -15,7 +15,7 @@ Every target is a real puzzle with a limited budget. Solve puzzles to earn curre
 ## Visual themes
 
 - **Hacker** is the default dark terminal theme for new visitors and existing accounts.
-- **Fernanda** is a colorful, playful pastel alternative with a blue-white base, golden stats and six fixed puzzle-type colors shared by the homepage, targets, jump buttons and legend. Panels stay neutral, repeated cards of one type keep one color, and semantic status colors remain readable.
+- **Fernanda** is a colorful, playful pastel alternative with a warm multicolor base and golden stats. Each screen has one fixed palette shared by its panels, cards and buttons: for example, all targets and jump buttons are green, Skills is violet and Shop is pink. Puzzle colors are reserved for legend and filter dots; semantic risk, rarity and puzzle-state colors remain readable.
 - Visitors can choose either core theme on the homepage. The browser keeps the choice locally and synchronizes it to the account after login; the in-game **Interface** selector saves it directly to the account.
 - Amber, Blue and Violet remain cosmetic crate rewards. They stay locked until owned and are then explicitly selectable in the same Interface selector; the latest unlock no longer activates automatically.
 
