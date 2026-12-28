@@ -213,7 +213,12 @@ with TestClient(app) as c:
     state["consumables"] = {"undo": 1, "hint": 1}
     save(state)
     before = load()["active"]["grid"]
-    r = post("/api/puzzle/rotate", {"r": 0, "c": 1})
+    blocked = {tuple(cell) for cell in state["active"].get("blocked", [])}
+    size = state["active"]["size"]
+    endpoints = {(0, 0), (size - 1, size - 1)}
+    rotate_cell = next((r, c) for r in range(size) for c in range(size)
+                       if (r, c) not in blocked and (r, c) not in endpoints)
+    r = post("/api/puzzle/rotate", {"r": rotate_cell[0], "c": rotate_cell[1]})
     check("circuit rotation works", r.json().get("ok") is True)
     r = post("/api/consumable/use", {"item_id": "undo"})
     check("circuit undo works", r.json().get("ok") is True and r.json()["state"]["active"]["grid"] == before)

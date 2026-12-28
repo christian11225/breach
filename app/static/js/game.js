@@ -23,6 +23,7 @@ const G = {
   slotSpinStrips: [],
   slotsStatus: "Choose a stake to spin.",
   slotsResult: null,
+  pendingResult: null,
 };
 
 const TAB_NAMES = {
@@ -46,12 +47,14 @@ const SLOT_FALLBACK_SYMBOLS = {
   bell: { icon: "🔔", name: "Bell", outcome: null },
   battery: { icon: "🔋", name: "Battery", outcome: "break_even" },
   seven: { icon: "7️⃣", name: "Lucky Seven", outcome: "jackpot" },
+  consumable: { icon: "🎁", name: "Consumable Cache", outcome: "consumable" },
   gear_rare: { icon: "🔧", name: "Rare Gear", outcome: "gear_rare" },
   gear_epic: { icon: "🧬", name: "Epic Gear", outcome: "gear_epic" },
   gear_legendary: { icon: "👑", name: "Legendary Gear", outcome: "gear_legendary" },
 };
 const SLOT_OUTCOME_LABELS = {
-  consolation: "Small credit prize", break_even: "Stake back", jackpot: "Credit + data + crypto jackpot",
+  consolation: "Small credit prize", break_even: "Stake back", jackpot: "Stake-specific jackpot",
+  consumable: "Random single-use consumable",
   gear_rare: "Rare permanent gear", gear_epic: "Epic permanent gear", gear_legendary: "Legendary permanent gear",
 };
 
@@ -107,7 +110,16 @@ function showModal(html) {
   $("modal-content").innerHTML = html;
   $("modal-backdrop").classList.remove("hidden");
 }
-function hideModal() { $("modal-backdrop").classList.add("hidden"); }
+function hideModal() {
+  $("modal-backdrop").classList.add("hidden");
+  // Slots spins can settle an older puzzle in the same request.  Show that
+  // reward/loss after the player closes the Slots result, not underneath it.
+  if (G.pendingResult) {
+    const pending = G.pendingResult;
+    G.pendingResult = null;
+    setTimeout(() => applyResult(pending), 0);
+  }
+}
 
 function applyResult(data) {
   if (!data) return false;
@@ -252,7 +264,8 @@ function difficultyText(t) {
     " · timer ×" + Number(d.time_mult || 1).toFixed(2);
   if (t.type === "grid_breach") return d.size + "×" + d.size + " grid · " + d.scramble + " scrambles";
   if (t.type === "signal_sequence") return d.length + " signals · " + d.speed_ms + " ms each";
-  if (t.type === "circuit_route") return d.size + "×" + d.size + " tiles · " + d.scramble + " scrambles";
+  if (t.type === "circuit_route") return d.size + "×" + d.size + " tiles · " +
+    (d.blocked === undefined ? "—" : d.blocked) + " blocked · rotation pressure " + d.scramble;
   if (t.type === "logic_lock") return d.gates + " gates · " + d.inputs + " inputs · " + d.options + " gate options";
   if (t.type === "packet_path") return d.size + "×" + d.size + " nodes · " + d.honeypots + " honeypots";
   return "";
@@ -265,7 +278,7 @@ function budgetText(t) {
   else if (t.limit === "time") text = b.time + " seconds";
   else if (t.limit === "lives") text = b.lives + " lives · " + b.replays + " replays";
   if (t.type === "packet_path") text += " · " + b.scans + " scans";
-  if (b.hints) text += " · " + b.hints + " free hints";
+  if (b.hints) text += " · " + b.hints + " hint allowance (reward penalty applies)";
   return "Your budget: " + text;
 }
 
@@ -699,10 +712,12 @@ function renderCircuitRoute(a) {
   const powered = new Set((a.powered || []).map(cell => cell.join(",")));
   const links = a.links || [];
   const fixedEndpoints = new Set((a.fixed_endpoints || [[0, 0], [a.size - 1, a.size - 1]]).map(cell => cell.join(",")));
+  const blockedCells = new Set((a.blocked || []).map(cell => cell.join(",")));
   let html = puzzleHeader(a) + '<div class="mb">Moves left: <span class="green" style="font-size:1.1rem">' +
     a.turns_left + "</span> / " + a.turns_max + "</div>" +
     '<div class="pg-goal">Connect <span class="green">SOURCE</span> (top-left) to <span class="amber">SINK</span> (bottom-right) with one continuous route.<br>' +
-    '<span class="small dim">Click an ordinary tile to rotate it clockwise. <b>SOURCE and SINK are fixed endpoints</b>: never rotate them, and a neighbouring tile only needs to point toward the endpoint. Between two ordinary tiles, both must point at each other. Straight ─ and │ tiles rotate too. Alternate routes count; you do not need to connect every tile.</span></div>';
+    '<span class="small dim">Click an ordinary tile to rotate it clockwise. <b>SOURCE and SINK are fixed endpoints</b>: never rotate them, and a neighbouring tile only needs to point toward the endpoint. Between two ordinary tiles, both must point at each other. Straight ─ and │ tiles rotate too. <b>Dashed × cells are blocked</b> and cannot be used. Routes are long; alternate routes count, but blocked cells never do.</span></div>' +
+    '<div class="small dim">Generated route length: <b>' + (a.route_length || 0) + "</b> cells · Blocked cells: <b>" + blockedCells.size + "</b></div>";
   const n = a.size;
   const cells = [];
   for (let r = 0; r < n; r++) {
@@ -713,22 +728,25 @@ function renderCircuitRoute(a) {
       const isSource = r === 0 && c === 0;
       const isSink = r === n - 1 && c === n - 1;
       const isFixed = fixedEndpoints.has(key) || isSource || isSink;
+      const isBlocked = blockedCells.has(key);
       const linkMask = (links[r] && links[r][c]) || 0;
       let cls = "circuit-cell" + (isHint ? " hint" : "") + (isPowered ? " powered" : "") +
-        (linkMask ? " linked" : "") + (isFixed ? " fixed" : "");
+        (linkMask ? " linked" : "") + (isFixed ? " fixed" : "") + (isBlocked ? " blocked" : "");
       if (isSource) cls += " source";
       if (isSink) cls += " sink";
-      const title = isFixed ?
-        (isSource ? "SOURCE" : "SINK") + " · fixed endpoint; usable links: " + circuitDirections(linkMask) :
-        "Row " + (r + 1) + ", column " + (c + 1) + " · open: " + circuitDirections(a.grid[r][c]) +
-          " · usable reciprocal links: " + circuitDirections(linkMask);
-      const content = isFixed ?
+      const title = isBlocked ? "Row " + (r + 1) + ", column " + (c + 1) + " · BLOCKED; cannot rotate or connect" :
+        isFixed ?
+          (isSource ? "SOURCE" : "SINK") + " · fixed endpoint; usable links: " + circuitDirections(linkMask) :
+          "Row " + (r + 1) + ", column " + (c + 1) + " · open: " + circuitDirections(a.grid[r][c]) +
+            " · usable reciprocal links: " + circuitDirections(linkMask);
+      const content = isBlocked ? '<span class="circuit-blocked-mark">×</span>' : isFixed ?
         '<span class="circuit-endpoint-mark">' + (isSource ? "●" : "■") + "</span>" +
           '<span class="circuit-endpoint-label">' + (isSource ? "SOURCE" : "SINK") + "</span>" :
         CIRCUIT_SYMBOLS[a.grid[r][c]];
       cells.push('<button class="' + cls + '" data-action="rotate" data-r="' + r + '" data-c="' + c +
         '" data-powered="' + isPowered + '" data-links="' + linkMask + '" data-fixed="' + isFixed +
-        '" aria-disabled="' + isFixed + '" aria-label="' + esc(title) + '" title="' + esc(title) + '">' +
+        '" data-blocked="' + isBlocked + '" aria-disabled="' + (isFixed || isBlocked) +
+        '" aria-label="' + esc(title) + '" title="' + esc(title) + '"' + (isBlocked ? " disabled" : "") + ">" +
         content + "</button>");
     }
   }
@@ -739,7 +757,8 @@ function renderCircuitRoute(a) {
     (a.link_count || 0) + " usable links</div>" +
     '<div class="circuit-legend small dim"><span class="circuit-legend-powered">■</span> powered from SOURCE ' +
     '<span class="circuit-legend-linked">■</span> linked, not yet powered ' +
-    '<span class="circuit-legend-sink">■</span> fixed SINK</div>' +
+    '<span class="circuit-legend-sink">■</span> fixed SINK ' +
+    '<span class="circuit-legend-blocked">×</span> blocked</div>' +
     '<div class="flex mt" style="justify-content:center;gap:6px">' + hintButton(false) +
     consumableButton("undo", "↩️ Undo", false) + consumableButton("extra_turn", "🔁 +2 Moves", false) +
     consumableButton("turn_plus", "🔋 +4 Moves", false, true) +
@@ -752,6 +771,10 @@ async function rotateTile(r, c) {
   const a = G.state && G.state.active;
   if (a && a.type === "circuit_route" && ((r === 0 && c === 0) || (r === a.size - 1 && c === a.size - 1))) {
     toast("SOURCE and SINK are fixed endpoints. Rotate an ordinary tile instead.");
+    return;
+  }
+  if (a && a.type === "circuit_route" && (a.blocked || []).some(cell => cell[0] === r && cell[1] === c)) {
+    toast("Blocked cells cannot be rotated or used in a route.", true);
     return;
   }
   await runAction("/api/puzzle/rotate", { r, c });
@@ -1117,7 +1140,7 @@ function oddsText(crate) {
 
 function slotOddsText(bet) {
   const labels = { nothing: "no prize", consolation: "small credits", break_even: "bet back",
-    jackpot: "jackpot", gear_rare: "rare gear", gear_epic: "epic gear", gear_legendary: "legendary gear" };
+    jackpot: "jackpot", consumable: "consumable", gear_rare: "rare gear", gear_epic: "epic gear", gear_legendary: "legendary gear" };
   return Object.keys(bet.odds).map(key => (labels[key] || key) + " " + bet.odds[key] + "%").join(" · ");
 }
 
@@ -1246,18 +1269,23 @@ function renderSlots() {
   }).join("");
   const details = bets.map(bet => {
     const odd = key => esc(String(bet.odds[key] === undefined ? 0 : bet.odds[key])) + "%";
-    const gearKey = Object.keys(bet.odds).find(key => key.startsWith("gear_"));
-    const gearName = gearKey ? gearKey.replace("gear_", "") + " gear" : "Gear";
-    const gearLabel = gearName.charAt(0).toUpperCase() + gearName.slice(1);
+    const gearKeys = Object.keys(bet.odds).filter(key => key.startsWith("gear_"));
+    const gearTotal = gearKeys.reduce((total, key) => total + Number(bet.odds[key]), 0);
+    const gearText = gearKeys.length ? gearKeys.map(key =>
+      key.replace("gear_", "") + " " + odd(key)).join(" · ") : "—";
+    const consumableText = bet.odds.consumable === undefined ? "—" : odd("consumable");
+    const jackpotText = fmt(bet.jackpot_credits) + " cr" +
+      (bet.jackpot_data || bet.jackpot_crypto ? " + " + fmt(bet.jackpot_data) + " data + " +
+        esc(String(bet.jackpot_crypto)) + " crypto" : " · credits only");
     return '<div class="slots-bet-detail" data-slot-detail-id="' + esc(bet.id) + '">' +
       '<div class="slots-bet-detail-title"><span>' + esc(bet.icon) + " " + esc(bet.name) + "</span><span>" +
       fmt(bet.price) + " cr</span></div>" +
       '<div class="slots-bet-detail-rows">' +
       "<span>Small prize</span><b>" + fmt(bet.consolation_credits) + " cr · " + odd("consolation") + "</b>" +
       "<span>Stake back</span><b>" + odd("break_even") + "</b>" +
-      "<span>Jackpot</span><b>" + odd("jackpot") + " · " + fmt(bet.jackpot_credits) + " cr + " +
-      fmt(bet.jackpot_data) + " data + " + esc(String(bet.jackpot_crypto)) + " crypto</b>" +
-      "<span>" + esc(gearLabel) + "</span><b>" + (gearKey ? odd(gearKey) : "—") + "</b>" +
+      "<span>Jackpot</span><b>" + odd("jackpot") + " · " + jackpotText + "</b>" +
+      "<span>Consumable</span><b>" + consumableText + "</b>" +
+      "<span>Permanent gear</span><b>" + (gearKeys.length ? esc(String(Math.round(gearTotal * 100) / 100)) + "% · " + gearText : "—") + "</b>" +
       "<span>No prize</span><b>" + odd("nothing") + "</b>" +
       "</div></div>";
   }).join("");
@@ -1282,6 +1310,7 @@ function renderSlots() {
 
 async function playSlots(id) {
   if (G.gokastPlaying) return;
+  G.pendingResult = null;
   const previousReels = Array.isArray(G.slotsReels) && G.slotsReels.length === 3 ?
     G.slotsReels.map(reel => Array.isArray(reel) ? reel.slice() : reel) : null;
   G.gokastPlaying = true;
@@ -1293,6 +1322,7 @@ async function playSlots(id) {
   renderSlots();
   const started = Date.now();
   let completed = null;
+  let responseData = null;
   try {
     const data = await api("/api/gokast/play", "POST", { bet_id: id });
     if (!data || data.ok === false || !data.gokast) {
@@ -1303,6 +1333,7 @@ async function playSlots(id) {
       result.reels.every(reel => Array.isArray(reel) && reel.length === 3) &&
       Array.isArray(result.payline) && result.payline.length === 3;
     if (!valid) throw new Error("Slots returned an invalid reel result.");
+    responseData = data;
     if (data.state) G.state = data.state;
     const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const minimumSpin = reduced ? 100 : 900;
@@ -1330,7 +1361,13 @@ async function playSlots(id) {
     render();
     if (G.currentTab !== "slots") renderSlotMachine();
   }
-  if (completed) showSlotsModal(completed);
+  if (completed) {
+    if (responseData && (responseData.lost || responseData.reward || responseData.daily ||
+        responseData.mastery_unlocked || responseData.mainframe_stage || responseData.mainframe_complete)) {
+      G.pendingResult = responseData;
+    }
+    showSlotsModal(completed);
+  }
 }
 
 // ---------- operations ---------------------------------------------------------------------
@@ -1488,7 +1525,11 @@ function showSlotsModal(result) {
   } else if (result.kind === "jackpot") {
     html += '<div class="big amber">🎰 JACKPOT!</div><p class="center">Three Lucky Sevens!</p>' +
       '<p class="center">+' + fmt(result.amount) + " credits</p>" +
-      '<p class="center small">+' + fmt(result.data) + " data · +" + result.crypto + " crypto</p>";
+      (result.data || result.crypto ? '<p class="center small">+' + fmt(result.data) + " data · +" +
+        result.crypto + " crypto</p>" : '<p class="center small">Bronze jackpots are credits only.</p>');
+  } else if (result.kind === "consumable") {
+    html += '<div class="big green">🎁 ' + esc(result.item_name || result.name) + "</div>" +
+      '<p class="center small">Three Consumable Cache symbols won one random consumable. It is single-use.</p>';
   } else if (result.kind === "credits") {
     html += '<div class="big green">+' + fmt(result.amount) + " credits</div>" +
       '<p class="center small">Three matching symbols on the center payline.</p>';

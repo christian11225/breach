@@ -8,7 +8,7 @@ Every target is a real puzzle with a limited budget. Solve puzzles to earn curre
 - **Target level sets difficulty.** Higher targets have larger or faster puzzles and better rewards.
 - **Player level sets budget.** Your own level, skills and equipped gear determine turns, seconds, lives, scans and replays. High targets are intentionally near-impossible at low levels.
 - **Consumables are single-use.** They provide hints, extra budget, replays, shields, undo and risk/reward effects.
-- **Hints reduce rewards.** Each hint used lowers credit and XP rewards by 10% per hint, down to 25%. Intuition reduces this penalty instead of granting free hints; data and crypto are unaffected.
+- **Hints reduce rewards.** Each hint used lowers credit and XP rewards by 10% per hint, down to 25%. Intuition rank 1 grants one free hint per puzzle; every rank also reduces this penalty by 2%, and free hints still count toward it. Data and crypto are unaffected.
 - **Permanent gear is rare.** It comes only from puzzle drops, crypto crates or random Slots prizes, never fixed-price sales. Duplicates convert to data.
 - **Levels are infinite.** Every level grants a skill point; the XP curve grows gradually.
 
@@ -16,7 +16,7 @@ Every target is a real puzzle with a limited budget. Solve puzzles to earn curre
 
 | Puzzle | Skill tested | Budget |
 |---|---|---|
-| 🔐 Code Crack | Deduction with exact/partial feedback | Seconds; 3–5 digits and six symbols |
+| 🔐 Code Crack | Deduction with exact/partial feedback | Seconds; 3–5 digits and six symbols; 4 digits from target 10, 5 from target 20; timer floor 75% |
 | 🔌 Grid Breach | Lights-Out logic under pressure | Seconds |
 | 📡 Signal Sequence | Simon-says memory | Lives and replays |
 | 🧭 Circuit Route | Spatial planning with rotating ordinary tiles and fixed endpoints | Moves |
@@ -25,7 +25,7 @@ Every target is a real puzzle with a limited budget. Solve puzzles to earn curre
 
 The last four are unlocked through the Research Lab. Every puzzle supports hints and has been tested for solvability, input validation, win/loss handling and private-solution protection.
 
-In Circuit Route, SOURCE and SINK are fixed endpoints: they never rotate and accept a neighbouring ordinary tile that points toward them. Between two ordinary tiles, both must point at each other. Ordinary straight tiles (`─` and `│`) still rotate clockwise, and alternate powered routes count.
+In Circuit Route, SOURCE and SINK are fixed endpoints: they never rotate and accept a neighbouring ordinary tile that points toward them. Between two ordinary tiles, both must point at each other. Ordinary straight tiles (`─` and `│`) still rotate clockwise, and alternate powered routes count. New boards use long generated routes, dashed blocked cells that cannot be rotated or powered, and ordinary decoys. The generator proves the stored route is restorable within the starting move budget (Overclock can later reduce it); higher tiers increase the board size and rotation pressure. Blocked cells are stored separately from tile masks so legacy saves keep their original behavior.
 
 ## Research
 
@@ -41,7 +41,7 @@ Every card explains its exact current effect and the next rank's effect. Upgrade
 
 ## Slots
 
-Slots has its own desktop and mobile-menu tab. Three compact stake buttons sit side by side, with a direct comparison of prizes, odds and gear chances below them. Each spin shows three reels with three symbols and stops the reels one after another. The server generates and validates the final reels before charging the stake; only three identical symbols on the highlighted center payline pay. Pairs and matches on the outer rows do not pay. Stakes, odds and prizes are public, and reduced-motion preferences are respected.
+Slots has its own desktop and mobile-menu tab. Three compact stake buttons sit side by side, with a direct comparison of prizes, odds and reward tiers below them. Each spin shows three reels with three symbols and stops the reels one after another. The server generates and validates the final reels and prize before charging the stake; only three identical symbols on the highlighted center payline pay. Pairs and matches on the outer rows do not pay. **Bronze is credits only**, **Silver adds a 2.5% random-consumable prize but no permanent gear**, and **Gold adds consumables plus a 1.5% total permanent-gear chance**. Stakes, odds and prizes are public, out-of-tier outcomes fail closed without charging, and reduced-motion preferences are respected.
 
 ## Progression and operations
 
@@ -75,10 +75,10 @@ Open http://localhost:8097. The first admin is created from the environment on f
 ```bash
 venv/bin/python test_breach.py                 # original end-to-end regression: 90 checks
 venv/bin/python test_expansion.py              # full expansion integration: 141 checks
-venv/bin/python test_balance_update.py         # timer/hint/Slots/settlement: 81 checks
+venv/bin/python test_balance_update.py         # timer/hint/Slots/settlement: 96 checks
 venv/bin/python test_research_upgrades.py      # Research ranks/effects/migration: 63 checks
 venv/bin/python test_puzzle_signal_logic.py    # Signal/Logic modules: 166 checks
-venv/bin/python test_puzzle_circuit_packet.py  # Circuit/Packet modules: 13 unittest cases
+venv/bin/python test_puzzle_circuit_packet.py  # Circuit/Packet modules: 15 unittest cases
 ```
 
 The frontend is vanilla JS/CSS with no build step. Python and JavaScript syntax checks are run before deployment.

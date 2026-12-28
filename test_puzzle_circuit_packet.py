@@ -14,7 +14,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from app.game import content, engine
+from app.game import content, engine, state as st
 from app.game.puzzles import circuit_route, packet_path
 
 
@@ -57,13 +57,21 @@ class CircuitRouteTests(unittest.TestCase):
             self.assertIsNone(active["hint"])
 
             path = cells(active["solution_path"])
+            blocked = set(cells(active["blocked"]))
             self.assertEqual(path[0], (0, 0))
             self.assertEqual(path[-1], (size - 1, size - 1))
             self.assertEqual(len(path), len(set(path)))
+            self.assertEqual(len(blocked), diff["blocked"])
+            self.assertEqual(len(path), size * size - diff["blocked"] - diff["decoys"])
+            self.assertGreaterEqual(len(path), size * size * 2 // 3)
+            self.assertFalse(blocked.intersection(path))
+            self.assertFalse(blocked.intersection({(0, 0), (size - 1, size - 1)}))
+            self.assertGreater(active["required_rotations"], 0)
+            self.assertLessEqual(active["required_rotations"], active["turns_left"])
             for first, second in zip(path, path[1:]):
                 self.assertEqual(abs(first[0] - second[0]) + abs(first[1] - second[1]), 1)
-            self.assertTrue(circuit_route.is_connected(active["solution"], size))
-            self.assertFalse(circuit_route.is_connected(active["grid"], size))
+            self.assertTrue(circuit_route.is_connected(active["solution"], size, blocked))
+            self.assertFalse(circuit_route.is_connected(active["grid"], size, blocked))
             self.assertEqual(active["grid"][0][0], active["solution"][0][0])
             self.assertEqual(active["grid"][-1][-1], active["solution"][-1][-1])
             # Scrambling changes orientations, not the number of connectors.
@@ -74,10 +82,14 @@ class CircuitRouteTests(unittest.TestCase):
                         bin(active["solution"][r][c]).count("1"),
                     )
             public = result["view"]
-            for private in ("solution", "solution_path", "history"):
+            self.assertEqual(set(cells(public["blocked"])), blocked)
+            self.assertEqual(public["route_length"], len(path))
+            for private in ("solution", "solution_path", "history", "required_rotations"):
                 self.assertNotIn(private, public)
             json.dumps(public)
 
+        self.assertFalse(circuit_route.start(
+            {}, 1, {"turns": 0, "hints": 0}, random.Random(1))["ok"])
         self.assertIsNone(circuit_route.view({}))
         self.assertIsNone(circuit_route.view({"active": {"type": "packet_path"}}))
 
@@ -148,6 +160,7 @@ class CircuitRouteTests(unittest.TestCase):
         # solution.  The source's eastward link is reciprocal; a one-way link
         # must not count.
         active["size"] = 2
+        active["blocked"] = []  # manual legacy board, not the generated 3x3 board
         active["grid"] = [[circuit_route.E, circuit_route.S | circuit_route.W],
                           [0, circuit_route.N]]
         active["solution"] = [[0, 0], [0, 0]]
@@ -168,6 +181,7 @@ class CircuitRouteTests(unittest.TestCase):
         state, _ = fresh_circuit()
         active = state["active"]
         active["size"] = 2
+        active["blocked"] = []  # manual legacy board, not the generated 3x3 board
         active["grid"] = [[circuit_route.E, circuit_route.S | circuit_route.W],
                           [0, circuit_route.N]]
         view = circuit_route.view(state)
@@ -191,6 +205,7 @@ class CircuitRouteTests(unittest.TestCase):
         # The exact board from the player report.  The old rules required two
         # SINK rotations; fixed endpoints accept the already visible route.
         active["size"] = 4
+        active["blocked"] = []  # exact legacy player-report board
         active["grid"] = [[2, 10, 10, 12], [2, 5, 6, 9],
                           [13, 6, 3, 13], [10, 3, 10, 4]]
         active["solution"] = [[2, 10, 10, 12], [2, 5, 6, 9],
@@ -228,6 +243,7 @@ class CircuitRouteTests(unittest.TestCase):
         state, _ = fresh_circuit()
         active = state["active"]
         active["size"] = 2
+        active["blocked"] = []  # manual legacy board, not the generated 3x3 board
         active["grid"] = [[circuit_route.E, circuit_route.S | circuit_route.W],
                           [0, circuit_route.N]]
         active["status"] = "active"
@@ -237,6 +253,7 @@ class CircuitRouteTests(unittest.TestCase):
         state, _ = fresh_circuit(budget={"turns": 5, "hints": 0})
         active = state["active"]
         active["size"] = 2
+        active["blocked"] = []  # manual legacy board, not the generated 3x3 board
         active["grid"] = [[0, circuit_route.S], [0, 0]]
         active["history"] = [{"r": 0, "c": 1, "previous": circuit_route.S | circuit_route.W}]
         active["status"] = "active"
@@ -245,6 +262,106 @@ class CircuitRouteTests(unittest.TestCase):
         self.assertEqual(active["grid"][0][1], circuit_route.S | circuit_route.W)
         self.assertEqual(active["status"], "won")
         self.assertEqual(active["turns_left"], 6)
+
+    def test_blocked_cells_are_inert_and_save_compatible(self):
+        state, _ = fresh_circuit(budget={"turns": 20, "hints": 2})
+        active = state["active"]
+        blocked = cells(active["blocked"])
+        self.assertTrue(blocked)
+        r, c = blocked[0]
+        before = copy.deepcopy(active)
+        result = circuit_route.rotate(state, r, c, random.Random(1))
+        self.assertFalse(result["ok"])
+        self.assertEqual(active["grid"], before["grid"])
+        self.assertEqual(active["turns_left"], before["turns_left"])
+        self.assertEqual(active["history"], [])
+        active["history"] = [{"r": r, "c": c, "previous": active["grid"][r][c]}]
+        self.assertFalse(circuit_route.apply_consumable(
+            active, content.CONSUMABLES["undo"])["ok"])
+        self.assertEqual(active["turns_left"], before["turns_left"])
+        active["history"] = []
+        hint = circuit_route.apply_hint(active)
+        self.assertTrue(hint["ok"])
+        self.assertNotIn(tuple(hint["hint"]), blocked)
+
+        # Legacy endpoint history is skipped without rotating the endpoint or
+        # charging a chip; the latest ordinary rotation can still be undone.
+        active["size"] = 2
+        active["blocked"] = []
+        active["grid"] = [[0, 0], [0, 0]]
+        active["status"] = "active"
+        active["turns_left"] = 5
+        active["history"] = [{"r": 0, "c": 1, "previous": circuit_route.E},
+                             {"r": 0, "c": 0, "previous": circuit_route.N}]
+        legacy_undo = circuit_route.apply_consumable(active, content.CONSUMABLES["undo"])
+        self.assertTrue(legacy_undo["ok"])
+        self.assertEqual(active["grid"][0][1], circuit_route.E)
+        self.assertEqual(active["grid"][0][0], 0)
+        self.assertEqual(active["turns_left"], 6)
+        self.assertEqual(active["history"], [])
+
+        # A route which would win without the blocked cell must not power or
+        # win through it.  Removing the block restores the legacy rules.
+        active["size"] = 2
+        active["grid"] = [[circuit_route.E, circuit_route.S | circuit_route.W],
+                          [0, circuit_route.N]]
+        active["blocked"] = [[0, 1]]
+        active["status"] = "active"
+        view = circuit_route.view(state)
+        self.assertFalse(view["connected"])
+        self.assertEqual(view["powered"], [[0, 0]])
+        circuit_route.check_win(active)
+        self.assertEqual(active["status"], "active")
+        active["blocked"] = []
+        circuit_route.check_win(active)
+        self.assertEqual(active["status"], "won")
+
+        restored = json.loads(json.dumps(state))
+        self.assertEqual(circuit_route.view(restored)["blocked"], [])
+        legacy = copy.deepcopy(restored)
+        del legacy["active"]["blocked"]
+        self.assertEqual(circuit_route.view(legacy)["blocked"], [])
+
+    def test_long_generated_routes_are_winnable_within_their_budget(self):
+        for level in (1, 8, 20, 35, 50):
+            player = st.default_state()
+            player["level"] = level
+            turns = engine.budget(player, "circuit_route")["turns"]
+            diff = content.target_difficulty("circuit_route", level)
+            for seed in range(20):
+                state = {}
+                result = circuit_route.start(
+                    state, level, {"turns": turns, "hints": 0}, random.Random(seed))
+                self.assertTrue(result["ok"], (level, seed, result))
+                active = state["active"]
+                path = cells(active["solution_path"])
+                blocked = set(cells(active["blocked"]))
+                self.assertEqual(len(blocked), diff["blocked"])
+                self.assertEqual(len(path), active["size"] ** 2 - diff["blocked"] - diff["decoys"])
+                self.assertFalse(blocked.intersection(path))
+                self.assertTrue(circuit_route.is_connected(
+                    active["solution"], active["size"], blocked))
+                self.assertFalse(circuit_route.is_connected(
+                    active["grid"], active["size"], blocked))
+                self.assertLessEqual(active["required_rotations"], turns)
+
+                # Solve through the real rotation action, not by copying the
+                # private solution into the player grid.  An alternate early
+                # win is valid; running out of moves is not.
+                moves = 0
+                for r, c in path:
+                    if active["status"] != "active":
+                        break
+                    if (r, c) in {(0, 0), (active["size"] - 1, active["size"] - 1)}:
+                        continue
+                    while (active["status"] == "active"
+                           and active["grid"][r][c] != active["solution"][r][c]):
+                        rotated = circuit_route.rotate(state, r, c, random.Random(1))
+                        self.assertTrue(rotated["ok"], (level, seed, rotated))
+                        moves += 1
+                        self.assertLessEqual(moves, turns)
+                self.assertEqual(active["status"], "won", (level, seed, moves, turns))
+                self.assertLessEqual(moves, active["required_rotations"])
 
 
 class PacketPathTests(unittest.TestCase):

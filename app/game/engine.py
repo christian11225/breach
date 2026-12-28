@@ -181,7 +181,10 @@ def budget(state: dict, puzzle_type: str) -> dict:
     level = state.get("level", 1)
     ptype = content.PUZZLE_TYPES[puzzle_type]
     out = {"turns": 0, "time": 0, "hints": 0, "lives": 0, "scans": 0, "replays": 0}
-    out["hints"] = int(gear_bonus(state, "hint", puzzle_type))
+    # Intuition rank 1 is a real, visible benefit without making hints
+    # abundant: later ranks improve only the reward-penalty reduction.
+    intuition_hint = 1 if st.skill_rank(state, "intuition") >= 1 else 0
+    out["hints"] = intuition_hint + int(gear_bonus(state, "hint", puzzle_type))
 
     def scaled(base_key: str, per_key: str, effect: str, minimum: int) -> int:
         total = ptype.get(base_key, 0) + level * ptype.get(per_key, 0)
@@ -880,7 +883,7 @@ def play_gokast(state: dict, bet_id: str, rng: random.Random) -> dict:
         return {"ok": False, "error": "Unknown Slots bet."}
     odds = bet.get("odds", {})
     if (not odds or any(not isinstance(weight, (int, float)) or weight < 0 for weight in odds.values())
-            or sum(odds.values()) <= 0):
+            or abs(sum(odds.values()) - 100.0) > 0.0001):
         return {"ok": False, "error": "Slots odds are not configured correctly."}
     for outcome in odds:
         if outcome not in content.SLOT_CENTER_PATTERNS:
@@ -902,17 +905,33 @@ def play_gokast(state: dict, bet_id: str, rng: random.Random) -> dict:
     if state.get("credits", 0) < price:
         return {"ok": False, "error": f"Requires {price} credits."}
 
-    # Generate and validate the complete result before charging the player.
+    # Generate and validate the complete result and its prize before charging.
+    # In particular, a compromised RNG cannot turn a Bronze spin into gear or
+    # a Silver spin into permanent loot by returning an outcome outside its odds.
     try:
         outcome = _weighted_outcome(odds, rng)
+        if outcome not in odds or odds[outcome] <= 0:
+            raise ValueError("Slots outcome is not enabled for this stake")
         reels = _build_slot_reels(outcome, rng)
         payline = [reel[1] for reel in reels]
         matched, payline_outcome = _slot_center_result(payline)
         if (outcome == "nothing" and matched) or (outcome != "nothing" and
                 (not matched or payline_outcome != outcome)):
             raise ValueError("Slots result failed payline validation")
+        prize = {}
+        if outcome == "consumable":
+            item_id = random_consumable(state, rng)
+            item = content.CONSUMABLES[item_id]
+            prize = {"item_id": item_id, "item_name": item["name"], "item_icon": item["icon"]}
+        elif outcome.startswith("gear_"):
+            rarity = outcome.split("_", 1)[1]
+            pool = [gid for gid, item in content.GEAR.items() if item["rarity"] == rarity]
+            gear_id = rng.choice(pool)
+            if gear_id not in content.GEAR:
+                raise ValueError("Slots gear prize is invalid")
+            prize = {"gear_id": gear_id}
     except (KeyError, IndexError, TypeError, ValueError):
-        return {"ok": False, "error": "Slots reels are not configured correctly."}
+        return {"ok": False, "error": "Slots reels or prizes are not configured correctly."}
 
     state["credits"] -= price
     tracking = state.setdefault("gokast", {})
@@ -939,10 +958,13 @@ def play_gokast(state: dict, bet_id: str, rng: random.Random) -> dict:
         state["crypto"] = int(state.get("crypto", 0)) + crypto
         tracking["jackpots"] = int(tracking.get("jackpots", 0)) + 1
         result.update(kind="jackpot", amount=credits, data=data, crypto=crypto, credit_return=credits)
+    elif outcome == "consumable":
+        item_id = prize["item_id"]
+        add_consumable(state, item_id, 1)
+        result.update(kind="consumable", item_id=item_id, item_name=prize["item_name"],
+                      item_icon=prize["item_icon"], amount=1)
     elif outcome.startswith("gear_"):
-        rarity = outcome.split("_", 1)[1]
-        pool = [gid for gid, item in content.GEAR.items() if item["rarity"] == rarity]
-        gear = grant_gear(state, rng.choice(pool), rng)
+        gear = grant_gear(state, prize["gear_id"], rng)
         result.update(kind="gear", gear=gear)
 
     st.add_log(state, f"Played {bet['name']} (-{price}cr): {outcome}.", "market")

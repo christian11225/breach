@@ -33,18 +33,18 @@ def check(name, condition):
 
 
 print("== Code Crack difficulty and timer ==")
-expected_digits = {1: 3, 8: 3, 9: 4, 16: 4, 17: 5, 50: 5}
+expected_digits = {1: 3, 9: 3, 10: 4, 19: 4, 20: 5, 50: 5}
 for level, digits in expected_digits.items():
     diff = content.target_difficulty("code_crack", level)
     check(f"level {level} uses {digits} digits and six symbols",
           diff["digits"] == digits and diff["symbols"] == 6)
 check("target timer multiplier has a floor",
       content.target_difficulty("code_crack", 1)["time_mult"] == 1.0
-      and content.target_difficulty("code_crack", 50)["time_mult"] == 0.65)
+      and content.target_difficulty("code_crack", 50)["time_mult"] == 0.75)
 
 state = st.default_state()
 state["level"] = 20
-result = engine.start_puzzle(state, "code_crack", 17, random.Random(10))
+result = engine.start_puzzle(state, "code_crack", 20, random.Random(10))
 active = state["active"]
 check("new Code Crack has a deadline and no turns",
       result["ok"] and active["digits"] == 5 and active["time_max"] > 0
@@ -114,8 +114,24 @@ check("public gear metadata refreshes stale descriptions",
 
 print("== Hint scarcity and reward penalty ==")
 state = st.default_state(); state["skills"] = {"intuition": 3}
-check("Intuition gives no permanent free hints", engine.budget(state, "code_crack")["hints"] == 0)
+check("Intuition grants one free hint at every owned rank", engine.budget(state, "code_crack")["hints"] == 1)
 check("Intuition rank three reduces penalty to four percent", engine.hint_penalty_per_hint(state) == 0.04)
+state["skills"] = {"intuition": 1}
+check("Intuition rank one has an immediate visible budget benefit",
+      engine.budget(state, "code_crack")["hints"] == 1
+      and engine.hint_penalty_per_hint(state) == 0.08)
+state["skills"] = {"intuition": 2}
+check("Intuition rank two keeps one hint and improves the penalty",
+      engine.budget(state, "code_crack")["hints"] == 1
+      and engine.hint_penalty_per_hint(state) == 0.06)
+state = st.default_state(); state["skills"] = {"intuition": 1}
+engine.start_puzzle(state, "code_crack", 1, random.Random(19))
+first_intuition = engine.use_hint(state)
+second_intuition = engine.use_hint(state)
+check("Intuition free hint is usable once and still reduces rewards",
+      first_intuition["ok"] and state["active"]["hints_left"] == 0
+      and state["active"]["hints_used"] == 1
+      and first_intuition["hint_reward_mult"] == 0.92 and not second_intuition["ok"])
 check("hint multiplier has a 25 percent floor",
       engine.hint_reward_multiplier(state, {"hints_used": 99}) == 0.25)
 check("Hint Chip is expensive and rare to drop",
@@ -192,10 +208,23 @@ for bet in content.GOKAST_BETS:
     credit_ev = (bet["odds"].get("consolation", 0) / 100 * bet["consolation_credits"]
                  + bet["odds"].get("break_even", 0) / 100 * bet["price"]
                  + bet["odds"].get("jackpot", 0) / 100 * bet["jackpot_credits"])
-    good_chance = bet["odds"].get("jackpot", 0) + sum(
-        chance for outcome, chance in bet["odds"].items() if outcome.startswith("gear_"))
+    good_chance = (bet["odds"].get("jackpot", 0) + bet["odds"].get("consumable", 0) + sum(
+        chance for outcome, chance in bet["odds"].items() if outcome.startswith("gear_")))
     check(f"{bet['id']} odds total 100 with positive house edge and rare good prizes",
-          sum(bet["odds"].values()) == 100 and credit_ev < bet["price"] and good_chance <= 3)
+          sum(bet["odds"].values()) == 100 and credit_ev < bet["price"] and good_chance <= 6)
+
+bets = {bet["id"]: bet for bet in content.GOKAST_BETS}
+check("Bronze is credits only with no consumable or permanent-gear outcome",
+      not any(key == "consumable" or key.startswith("gear_") for key in bets["bronze"]["odds"])
+      and bets["bronze"]["jackpot_data"] == 0 and bets["bronze"]["jackpot_crypto"] == 0)
+check("Silver can award consumables but never permanent gear",
+      bets["silver"]["odds"].get("consumable", 0) > 0
+      and not any(key.startswith("gear_") for key in bets["silver"]["odds"]))
+gold_gear_chance = sum(chance for key, chance in bets["gold"]["odds"].items() if key.startswith("gear_"))
+check("Gold has a strictly higher permanent-gear chance than lower stakes",
+      gold_gear_chance > 0 and bets["gold"]["odds"].get("consumable", 0) > 0
+      and all(not any(key.startswith("gear_") for key in bets[tier]["odds"])
+              for tier in ("bronze", "silver")))
 
 state = st.default_state()
 check("gokast rejects insufficient credits without charging",
@@ -217,10 +246,31 @@ state = st.default_state(); state["credits"] = 1000
 with patch("app.game.engine._weighted_outcome", return_value="break_even"):
     result = engine.play_gokast(state, "bronze", random.Random(43))["gokast"]
 check("break-even returns exactly the stake", result["credit_return"] == 100 and state["credits"] == 1000)
+state = st.default_state(); state["credits"] = 1000
 with patch("app.game.engine._weighted_outcome", return_value="gear_rare"):
-    result = engine.play_gokast(state, "bronze", random.Random(44))["gokast"]
-check("rare gokast gear uses the normal duplicate-aware gear grant",
+    response = engine.play_gokast(state, "bronze", random.Random(44))
+check("Bronze rejects an out-of-tier gear result before charging",
+      response.get("ok") is False and state["credits"] == 1000 and state["gokast"]["plays"] == 0)
+state = st.default_state(); state["credits"] = 100000
+with patch("app.game.engine._weighted_outcome", return_value="gear_rare"):
+    result = engine.play_gokast(state, "gold", random.Random(44))["gokast"]
+check("Gold rare gear uses the normal duplicate-aware gear grant",
       result["kind"] == "gear" and result["gear"]["rarity"] == "rare")
+state = st.default_state(); state["credits"] = 10000
+with patch("app.game.engine._weighted_outcome", return_value="consumable"):
+    result = engine.play_gokast(state, "silver", random.Random(44))["gokast"]
+check("Silver consumable prize grants one real single-use item",
+      result["kind"] == "consumable" and result["payline"] == ["consumable"] * 3
+      and state["consumables"].get(result["item_id"]) == 1 and result["item_name"])
+state = st.default_state(); state["credits"] = 1000
+with patch("app.game.engine._weighted_outcome", return_value="consumable"):
+    response = engine.play_gokast(state, "bronze", random.Random(44))
+check("Bronze rejects an out-of-tier consumable before charging",
+      response.get("ok") is False and state["credits"] == 1000 and not state["consumables"])
+with patch("app.game.engine._weighted_outcome", return_value="gear_epic"):
+    response = engine.play_gokast(state, "silver", random.Random(44))
+check("Silver rejects an out-of-tier permanent-gear result before charging",
+      response.get("ok") is False and state["credits"] == 1000 and not state["gear"])
 
 bad_bet = {"id": "bad", "name": "Bad", "icon": "x", "price": 100, "odds": {"nothing": -1}}
 state = st.default_state(); state["credits"] = 1000
@@ -244,8 +294,8 @@ for outcome in content.SLOT_CENTER_PATTERNS:
     matched = len(center) == 3 and center[0] == center[1] == center[2]
     outer_rows_ok = shape and all(len({reels[column][row] for column in range(3)}) > 1 for row in (0, 2))
     expected_kind = {"nothing": "nothing", "consolation": "credits", "break_even": "credits",
-                     "jackpot": "jackpot", "gear_rare": "gear", "gear_epic": "gear",
-                     "gear_legendary": "gear"}[outcome]
+                     "jackpot": "jackpot", "consumable": "consumable", "gear_rare": "gear",
+                     "gear_epic": "gear", "gear_legendary": "gear"}[outcome]
     if outcome == "nothing":
         payline_ok = not matched
     else:
@@ -500,6 +550,22 @@ check("Circuit Route frontend exposes powered links and fixed endpoints",
       all(marker in js for marker in ("function circuitDirections", "data-powered=", "data-links=",
                                       "data-fixed=", "fixed_endpoints", "a.connected", "a.link_count",
                                       "circuit-legend-powered", "SOURCE and SINK are fixed endpoints")))
+check("Circuit Route frontend renders inert blocked cells and long-route information",
+      all(marker in js for marker in ("blockedCells", "data-blocked=", "circuit-blocked-mark",
+                                      "Blocked cells cannot be rotated", "route_length", "circuit-legend-blocked"))
+      and ".circuit-cell.blocked" in css)
+check("Slots frontend shows consumable prizes and all three reward tiers",
+      all(marker in js for marker in ("consumable: { icon:", "result.kind === \"consumable\"",
+                                      "consumableText", "gearKeys", "Permanent gear"))
+      and all(marker in html for marker in ("Bronze (100 cr): credits only", "Silver (500 cr):",
+                                            "Gold (2500 cr):", "2.5%", "1.5% total")))
+check("Slots defers any settled puzzle result until its result modal closes",
+      all(marker in js for marker in ("pendingResult: null", "G.pendingResult = responseData",
+                                      "setTimeout(() => applyResult(pending), 0)")))
+check("help explains Intuition's real free hint and blocked Circuit cells",
+      "Intuition rank 1 gives one free hint per puzzle" in html
+      and "dashed cells marked <b>×</b> are unusable" in html
+      and "timer multiplier never drops below 75%" in html)
 check("help explains every puzzle, hint penalties, Slots and fixed Circuit endpoints",
       all(marker in html for marker in ("3–5 digits", "Hint reward penalty", 'id="help-slots"',
                                         'id="help-code-crack"', 'id="help-grid-breach"',

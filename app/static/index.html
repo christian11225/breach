@@ -160,7 +160,7 @@
     <div class="panel">
       <h2>// PAYTABLE <span class="dim">— center row only</span></h2>
       <div id="slots-paytable" class="slots-paytable"></div>
-      <p class="small dim mt">All prizes use fictional game credits. Odds are public, most spins lose credits, and permanent gear is deliberately rare. There is no real-money payment.</p>
+      <p class="small dim mt">Bronze pays credits only; Silver can pay consumables; Gold can also pay permanent gear. All prizes use fictional game credits, odds are public, and there is no real-money payment.</p>
     </div>
   </section>
 
@@ -209,6 +209,7 @@
           <li><b>Exact</b> means the right digit in the right position. <b>Partial</b> means the digit occurs in the code but in a different position. For example, if the code is <code>1 2 3</code> and you guess <code>1 4 2</code>, the result is <b>1 exact · 1 partial</b>: the first 1 is exact and the 2 is in the wrong place.</li>
           <li><b>Duplicates:</b> each occurrence is counted only once. Exact matches are removed before partial matches are counted, so repeated digits do not create extra clues.</li>
           <li><b>History:</b> every accepted guess is numbered and keeps its exact/partial result. The history preserves your reading position when the game refreshes.</li>
+          <li><b>Difficulty:</b> codes grow from 3 digits to 4 at target level 10 and 5 at target level 20. Higher targets also squeeze the timer, but the timer multiplier never drops below 75%; your own level and Focus skill add seconds.</li>
           <li><b>Hints and items:</b> a hint reveals one correct digit in its correct position. Extra Time adds seconds; Overclock increases the reward but reduces the remaining time. Using hints lowers credit and XP rewards as explained below.</li>
         </ul></div>
 
@@ -237,7 +238,8 @@
           <li><b>Fixed endpoints:</b> <b>SOURCE and SINK never rotate</b> and clicking them costs no move. They are labeled endpoints, not ordinary line tiles. A neighbouring ordinary tile only needs to point <i>toward</i> the endpoint; the endpoint does not need to point back.</li>
           <li><b>Ordinary connections:</b> between two non-endpoint tiles, both neighbouring tiles point at each other. Example: a tile pointing right connects only to a tile on its right that points left. If that right-hand tile is SINK, the fixed SINK accepts the connection automatically.</li>
           <li><b>Colors:</b> green cells are powered from SOURCE; blue cells have a usable link but are not powered yet; grey cells are not on the powered route. SOURCE is green and SINK is yellow. The status line shows powered cells and usable links.</li>
-          <li><b>Routes and moves:</b> alternate routes count and you do not need to connect every tile. Each ordinary rotation costs one move. Undo restores the last ordinary rotation and refunds its move; hints never ask you to rotate an endpoint.</li>
+          <li><b>Blocked cells:</b> dashed cells marked <b>×</b> are unusable. They cannot be rotated, powered or included in a route, and clicking one costs no move. Ordinary decoy tiles are still rotatable.</li>
+          <li><b>Routes and moves:</b> generated routes are deliberately long, so higher tiers require more rotations and planning. The stored route is solvable with the <b>starting</b> moves, but a high tier can require every one of them. Alternate routes count and you do not need to connect every tile. Each ordinary rotation costs one move. Undo restores the last ordinary rotation and refunds its move; hints never ask you to rotate an endpoint or a blocked cell.</li>
         </ul></div>
 
       <div class="help-section help-screen" id="help-logic-lock"><h3>// 🧮 LOGIC LOCK — MATCH THE TRUTH TABLE</h3>
@@ -276,8 +278,8 @@
         </ul></div>
       <div class="help-section help-screen" id="help-items"><h3>// CONSUMABLES &amp; GEAR</h3>
         <p><b>Consumables are single-use.</b> They appear in the puzzle screen only when they apply to that puzzle. Hints reveal a correct action; other items add time, moves, lives, scans, replays or shields, slow a sequence, or undo a Circuit Route rotation. Check the colored puzzle dots on an item to see where it works.</p>
-        <p><b>Overclock</b> doubles the puzzle reward multiplier but cuts about 25% of the remaining turns, lives or time. Turns and lives always lose at least 1, and Overclock cannot be used at only 1 turn or life, so repeated use cannot create free multipliers.</p>
-        <p><b>Hint reward penalty:</b> every hint used reduces the credits and XP earned on a win by 10% per hint, down to a minimum multiplier of 25%. Data, crypto and drops are not reduced. Intuition gives no free hints; each rank reduces this penalty by 2%. The rare Oracle Chip gives one hint per puzzle, but using it counts toward the penalty too.</p>
+        <p><b>Overclock</b> doubles the puzzle reward multiplier but cuts about 25% of the remaining turns, lives or time. Turns and lives always lose at least 1, and Overclock cannot be used at only 1 turn or life, so repeated use cannot create free multipliers. Circuit Route is guaranteed solvable with its <b>starting</b> moves; using Overclock can reduce that budget and make the stored route impossible to finish.</p>
+        <p><b>Hint reward penalty:</b> every hint used reduces the credits and XP earned on a win by 10% per hint, down to a minimum multiplier of 25%. Data, crypto and drops are not reduced. <b>Intuition rank 1 gives one free hint per puzzle</b>; every rank also reduces the penalty by 2% (so rank 3 reduces it to 4% per hint). Free hints still count toward the penalty. The rare Oracle Chip gives one additional hint per puzzle, but using it counts toward the penalty too.</p>
         <p><b>Permanent gear</b> is rare and comes only from puzzle drops, crypto crates or random Slots prizes. Equip it in Gear for a lasting bonus. Duplicates convert to data. Consumables and permanent gear are different: buying more consumables does not make them permanent.</p></div>
       <div class="help-section help-screen" id="help-modifiers"><h3>// TARGET MODIFIERS</h3>
         <p>Modifiers change one target's risk and reward. Read the target card before starting; unknown details can be revealed with a data scan.</p>
@@ -293,12 +295,14 @@
         <p>Crates are bought with <b>crypto only</b> in the Shop. Every crate lists its exact odds and current pity count before you open it. Common results are consumables or currency; rarer results are permanent gear or cosmetics.</p>
         <p>The pity timer guarantees an epic or legendary result after the listed number of opens, then resets. Duplicate permanent gear and cosmetics convert to data. Crates are random rewards, not a way to buy a specific item directly.</p></div>
       <div class="help-section help-screen" id="help-slots"><h3>// 🎰 SLOTS — THREE REELS, ONE PAYLINE</h3>
-        <p>Slots has its own menu tab and uses only fictional game credits with three fixed stakes: Bronze, Silver and Gold. Choose a stake and press <b>Spin</b>. The server determines the final reels and prize; the animation reveals that result.</p>
+        <p>Slots has its own menu tab and uses only fictional game credits with three fixed stakes: Bronze, Silver and Gold. Choose a stake and press <b>Spin</b>. The server determines and validates the final reels and prize before charging the stake; the animation reveals that result.</p>
         <ul>
           <li>Each of the three reels shows three symbols and the reels stop one after another. The highlighted <b>center payline</b> is the only row that is evaluated.</li>
           <li><b>Three identical symbols on that center row win.</b> A pair does not pay, and three matching symbols on only the top or bottom row do not pay either.</li>
-          <li>Cherries pay a small credit prize, Batteries return the stake, Lucky Sevens pay the jackpot, and the rare gear symbols can award permanent gear. Lemon and Bell have no prize.</li>
-          <li>Every stake lists its odds and jackpot before you play. Most spins lose some or all of the stake; jackpots and permanent gear are deliberately rare. There is no pity timer and no real-money payment.</li>
+          <li><b>Bronze (100 cr): credits only.</b> Cherries pay a small credit prize, Batteries return the stake, and Lucky Sevens pay a credit-only jackpot. Bronze cannot award consumables or permanent gear.</li>
+          <li><b>Silver (500 cr):</b> adds data and crypto to the jackpot and has a <b>2.5%</b> Consumable Cache chance for a random single-use item. Silver cannot award permanent gear.</li>
+          <li><b>Gold (2500 cr):</b> has the largest jackpot, a <b>3%</b> consumable chance and a <b>1.5% total</b> permanent-gear chance (rare, epic or legendary). Lower stakes have no permanent-gear chance.</li>
+          <li>Lemon and Bell have no prize. Every stake lists its exact odds and prizes before you play. Most spins lose some or all of the stake; jackpots and permanent gear are deliberately rare. There is no pity timer and no real-money payment.</li>
         </ul></div>
       <div class="help-section help-screen" id="help-operations"><h3>// OPERATIONS, MASTERY &amp; PROGRESSION</h3>
         <ul>

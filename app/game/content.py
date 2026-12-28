@@ -12,7 +12,7 @@ PUZZLE_TYPES = {
     "code_crack": {
         "name": "Code Crack", "icon": "🔐",
         "desc": "Deduce a short access code from exact/partial clues before the timer runs out.",
-        "limit": "time", "base_time": 75, "time_per_level": 4.0,
+        "limit": "time", "base_time": 90, "time_per_level": 4.0,
     },
     "grid_breach": {
         "name": "Grid Breach", "icon": "🔌",
@@ -29,7 +29,7 @@ PUZZLE_TYPES = {
     "circuit_route": {
         "name": "Circuit Route", "icon": "🧭",
         "desc": "Rotate ordinary tiles to connect fixed SOURCE and SINK endpoints before your moves run out.",
-        "limit": "turns", "base_turns": 10, "turns_per_level": 1.0,
+        "limit": "turns", "base_turns": 10, "turns_per_level": 0.8,
         "research": "unlock_circuit",
     },
     "logic_lock": {
@@ -56,9 +56,11 @@ def target_difficulty(puzzle_type: str, target_level: int) -> dict:
     """Difficulty parameters for a target of `target_level`."""
     L = max(1, target_level)
     if puzzle_type == "code_crack":
-        return {"digits": min(5, 3 + (L - 1) // 8),
+        # Keep the deduction game readable on mobile: five digits arrive later,
+        # and the timer floor leaves room for a careful solve at high tiers.
+        return {"digits": min(5, 3 + int(L >= 10) + int(L >= 20)),
                 "symbols": 6,
-                "time_mult": max(0.65, 1.0 - (L - 1) * 0.025)}
+                "time_mult": max(0.75, 1.0 - (L - 1) * 0.02)}
     if puzzle_type == "grid_breach":
         return {"size": min(5, 3 + (L - 1) // 8),
                 "scramble": min(12, 4 + (L - 1) // 3)}
@@ -66,8 +68,14 @@ def target_difficulty(puzzle_type: str, target_level: int) -> dict:
         return {"length": min(12, 3 + (L - 1) // 2),
                 "speed_ms": max(250, 900 - (L - 1) * 40), "colors": 4}
     if puzzle_type == "circuit_route":
-        return {"size": min(5, 3 + (L - 1) // 6),
-                "scramble": min(20, 4 + (L - 1) // 2)}
+        size = min(6, 3 + (L - 1) // 6)
+        # Every board has a long route, unusable blocked cells and (from 4x4)
+        # two ordinary decoys.  The generator caps rotation pressure to the
+        # starting budget, so a generated board always has a route solvable at start.
+        return {"size": size,
+                "scramble": 5 + L,
+                "blocked": size - 1,
+                "decoys": 0 if size <= 3 else 2}
     if puzzle_type == "logic_lock":
         gates = min(4, 2 + (L - 1) // 5)
         return {"gates": gates, "inputs": gates + 1,
@@ -274,7 +282,7 @@ SKILLS = {
               "puzzles": TURN_PUZZLES},
     "intuition": {"name": "Intuition", "icon": "💡", "max_rank": 3, "per_rank": 0.02,
                   "effect": "hint_mastery",
-                  "desc": "No free hints. Each rank reduces the credit/XP penalty per hint by 2%.",
+                  "desc": "Rank 1 grants 1 free hint per puzzle. Every rank also reduces the credit/XP penalty per hint by 2%; free hints still count toward that penalty.",
                   "unlock_level": 3, "puzzles": ALL_PUZZLES},
     "coolhead": {"name": "Coolhead", "icon": "❤️", "max_rank": 2, "per_rank": 1,
                  "effect": "lives", "desc": "+1 life on Signal Sequence per rank.", "unlock_level": 6,
@@ -315,16 +323,17 @@ CRATES = {
 # --- credit slots (fixed stakes, server-side reels, intentional credit sink) -----
 GOKAST_BETS = [
     {"id": "bronze", "name": "Bronze Slots", "icon": "🎰", "price": 100,
-     "desc": "A small stake with a rare credit jackpot and a 0.5% chance of rare gear.",
-     "odds": {"nothing": 82, "consolation": 10, "break_even": 5, "jackpot": 2.5, "gear_rare": 0.5},
-     "consolation_credits": 25, "jackpot_credits": 1000, "jackpot_data": 50, "jackpot_crypto": 1},
+     "desc": "Credits only: small prizes, stake back and a rare credit jackpot. No consumables or permanent gear.",
+     "odds": {"nothing": 82.5, "consolation": 10, "break_even": 5, "jackpot": 2.5},
+     "consolation_credits": 25, "jackpot_credits": 1000, "jackpot_data": 0, "jackpot_crypto": 0},
     {"id": "silver", "name": "Silver Slots", "icon": "🎰", "price": 500,
-     "desc": "A bigger stake with a 1.5% jackpot chance and a 0.5% chance of epic gear.",
-     "odds": {"nothing": 80, "consolation": 15, "break_even": 3, "jackpot": 1.5, "gear_epic": 0.5},
+     "desc": "Credit/data/crypto jackpots plus a 2.5% chance of a random consumable. No permanent gear.",
+     "odds": {"nothing": 78, "consolation": 15, "break_even": 3, "jackpot": 1.5, "consumable": 2.5},
      "consolation_credits": 100, "jackpot_credits": 5000, "jackpot_data": 150, "jackpot_crypto": 3},
     {"id": "gold", "name": "Gold Slots", "icon": "🎰", "price": 2500,
-     "desc": "The highest stake: a huge but rare jackpot and a 0.5% chance of legendary gear.",
-     "odds": {"nothing": 85, "consolation": 10, "break_even": 3, "jackpot": 1.5, "gear_legendary": 0.5},
+     "desc": "The highest stake: a huge jackpot, consumables and a 1.5% total chance of permanent gear.",
+     "odds": {"nothing": 81, "consolation": 10, "break_even": 3, "jackpot": 1.5, "consumable": 3,
+              "gear_rare": 0.25, "gear_epic": 0.5, "gear_legendary": 0.75},
      "consolation_credits": 500, "jackpot_credits": 25000, "jackpot_data": 500, "jackpot_crypto": 10},
 ]
 
@@ -334,6 +343,7 @@ SLOT_SYMBOLS = {
     "bell": {"icon": "🔔", "name": "Bell", "outcome": None},
     "battery": {"icon": "🔋", "name": "Battery", "outcome": "break_even"},
     "seven": {"icon": "7️⃣", "name": "Lucky Seven", "outcome": "jackpot"},
+    "consumable": {"icon": "🎁", "name": "Consumable Cache", "outcome": "consumable"},
     "gear_rare": {"icon": "🔧", "name": "Rare Gear", "outcome": "gear_rare"},
     "gear_epic": {"icon": "🧬", "name": "Epic Gear", "outcome": "gear_epic"},
     "gear_legendary": {"icon": "👑", "name": "Legendary Gear", "outcome": "gear_legendary"},
@@ -344,6 +354,7 @@ SLOT_CENTER_PATTERNS = {
     "consolation": [["cherry", "cherry", "cherry"]],
     "break_even": [["battery", "battery", "battery"]],
     "jackpot": [["seven", "seven", "seven"]],
+    "consumable": [["consumable", "consumable", "consumable"]],
     "gear_rare": [["gear_rare", "gear_rare", "gear_rare"]],
     "gear_epic": [["gear_epic", "gear_epic", "gear_epic"]],
     "gear_legendary": [["gear_legendary", "gear_legendary", "gear_legendary"]],

@@ -203,7 +203,7 @@ with TestClient(app) as c:
     r = c.post("/api/skill/upgrade", json={"skill_id": "intuition"})
     check("intuition unlocks at lv3+", r.json().get("ok") is True)
     r = c.get("/api/state")
-    check("intuition gives no free hints", r.json()["state"]["budgets"]["code_crack"]["hints"] == 0)
+    check("intuition rank one gives one free hint", r.json()["state"]["budgets"]["code_crack"]["hints"] == 1)
     check("intuition reduces hint penalty", engine.hint_penalty_per_hint(db.load_game_state(1)) == 0.08)
     # max rank
     s = db.load_game_state(1)

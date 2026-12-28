@@ -643,12 +643,15 @@ table.admin th { color: var(--text-dim); text-transform: uppercase; font-size: 0
 
 /* ---------- Circuit Route ---------- */
 .circuit-grid { display: grid; width: 100%; max-width: 520px; margin: 14px auto; gap: 8px; }
-.circuit-cell { aspect-ratio: 1; min-height: 68px; border: 1px solid var(--border); border-radius: 10px;
+.circuit-cell { aspect-ratio: 1; min-width: 0; min-height: 68px; border: 1px solid var(--border); border-radius: 10px;
   background: var(--bg-panel2); color: var(--text-dim); font-size: 2.2rem; line-height: 1; cursor: pointer;
   touch-action: manipulation; display: flex; align-items: center; justify-content: center; padding: 0; }
 .circuit-cell:active { transform: scale(0.92); }
 .circuit-cell.fixed { cursor: default; flex-direction: column; gap: 3px; }
 .circuit-cell.fixed:active { transform: none; }
+.circuit-cell.blocked { cursor: not-allowed; border-style: dashed; opacity: 0.48; background: rgba(255,255,255,0.025); }
+.circuit-cell.blocked:active { transform: none; }
+.circuit-blocked-mark { font-size: 1.8rem; line-height: 1; color: var(--text-dim); }
 .circuit-endpoint-mark { font-size: 1.35rem; line-height: 1; }
 .circuit-endpoint-label { font-size: 0.52rem; letter-spacing: 0.04rem; line-height: 1.1; }
 .circuit-cell.powered { border-color: var(--green); color: var(--green); background: rgba(51,255,102,0.08); }
@@ -661,6 +664,7 @@ table.admin th { color: var(--text-dim); text-transform: uppercase; font-size: 0
 .circuit-legend-powered { color: var(--green); }
 .circuit-legend-linked { color: var(--blue); margin-left: 8px; }
 .circuit-legend-sink { color: var(--amber); margin-left: 8px; }
+.circuit-legend-blocked { color: var(--text-dim); margin-left: 8px; }
 
 /* ---------- Logic Lock ---------- */
 .logic-slots { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 12px 0; }
@@ -760,6 +764,9 @@ body.theme-violet { --green: #cc66ff; --green-dim: #7733aa; --text: #dfc8e6; }
 @media (max-width: 480px) {
   .signal-btn { min-height: 76px; }
   .circuit-cell, .packet-cell { min-height: 58px; }
+  .circuit-grid { gap: 5px; }
+  .circuit-grid .circuit-cell { min-height: 44px; font-size: 1.5rem; }
+  .circuit-grid .circuit-blocked-mark { font-size: 1.35rem; }
   .circuit-cell { font-size: 1.8rem; }
   .cc-history { height: 180px; }
   .cc-history-row { white-space: normal; }
