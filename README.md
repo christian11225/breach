@@ -15,7 +15,7 @@ Every target is a real puzzle with a limited budget. Solve puzzles to earn curre
 ## Visual themes
 
 - **Hacker** is the default dark terminal theme for new visitors and existing accounts.
-- **Fernanda** is a colorful, playful pastel alternative with lavender, sky-blue, peach and butter-yellow surfaces, sticker-like depth, readable dark text and theme-specific puzzle colors.
+- **Fernanda** is a colorful, playful pastel alternative with consistent lavender panels and stats, sky-blue target/game cards, sticker-like depth, readable dark text and semantic puzzle/status colors. Repeated components no longer change color based on their position.
 - Visitors can choose either core theme on the homepage. The browser keeps the choice locally and synchronizes it to the account after login; the in-game **Interface** selector saves it directly to the account.
 - Amber, Blue and Violet remain cosmetic crate rewards. They stay locked until owned and are then explicitly selectable in the same Interface selector; the latest unlock no longer activates automatically.
 
@@ -86,7 +86,7 @@ venv/bin/python test_balance_update.py         # timer/hint/Slots/settlement: 96
 venv/bin/python test_research_upgrades.py      # Research ranks/effects/migration: 63 checks
 venv/bin/python test_puzzle_signal_logic.py    # Signal/Logic modules: 166 checks
 venv/bin/python test_puzzle_circuit_packet.py  # Circuit/Packet modules: 15 unittest cases
-venv/bin/python test_themes.py                 # theme state/API/UI: 69 checks
+venv/bin/python test_themes.py                 # theme state/API/UI: 70 checks
 ```
 
 The frontend is vanilla JS/CSS with no build step. Python and JavaScript syntax checks are run before deployment.

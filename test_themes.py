@@ -254,27 +254,29 @@ check("Fernanda defines a complete colorful pastel palette",
           'html[data-theme="fernanda"]', "color-scheme: light", "--bg: #f6f7fc;",
           "--bg-panel: #f1edff;", "--green: #6554b5;", "--text: #34304a;",
           "--text-dim: #68647e;")))
-check("Fernanda panels cycle through lavender, sky, peach and butter identities",
-      all(marker in css for marker in (
-          '.panel:nth-of-type(4n+2)', "--panel-accent: #35648c; --panel-edge: #b7d5ee; --bg-panel: #eaf4ff;",
-          '.panel:nth-of-type(4n+3)', "--panel-accent: #8a4b24; --panel-edge: #e8c6a5; --bg-panel: #fff1e5;",
-          '.panel:nth-of-type(4n+4)', "--panel-accent: #6f5412; --panel-edge: #e2d18a; --bg-panel: #fff8dc;")))
-check("Fernanda cards have three distinct pastel surfaces",
-      all(marker in css for marker in (
-          '.card:nth-child(3n+1) { --card-edge: #d2c4ec; background: #f3efff; }',
-          '.card:nth-child(3n+2) { --card-edge: #c0dcf0; background: #edf6ff; }',
-          '.card:nth-child(3n+3) { --card-edge: #ecd0b3; background: #fff3e8; }')))
-check("all five Fernanda resources have distinct accents and surfaces",
-      all(marker in css for marker in (
-          '.res:nth-child(1) { --res-edge: #c9b8ec; --res-accent: #5d469c; background: #eee8ff; }',
-          '.res:nth-child(2) { --res-edge: #b6d5ef; --res-accent: #35648c; background: #e5f2ff; }',
-          '.res:nth-child(3) { --res-edge: #e9c3a5; --res-accent: #8a5a12; background: #fff0e5; }',
-          '.res:nth-child(4) { --res-edge: #e3d28a; --res-accent: #6f5412; background: #fff7d6; }',
-          '.res:nth-child(5) { --res-edge: #d5bde8; --res-accent: #74508e; background: #f3e8ff; }')))
-check("Fernanda uses sticker-like depth instead of flat near-identical blocks",
+check("Fernanda panels use one consistent lavender identity",
+      "html[data-theme=\"fernanda\"] .panel:nth-of-type" not in css
+      and "border-color: var(--panel-edge) !important;" in css
+      and "border-top-color: var(--panel-accent) !important;" in css
+      and "html[data-theme=\"fernanda\"] .panel h2 { color: var(--panel-accent) !important; }" in css)
+check("Fernanda general, target and homepage cards have consistent component colors",
+      "html[data-theme=\"fernanda\"] .card:nth-child" not in css
+      and "html[data-theme=\"fernanda\"] #targets-list .card,\nhtml[data-theme=\"fernanda\"] .game-cards .card {\n  --card-edge: #b7d5ee;\n  background: #eaf4ff;" in css
+      and "--card-edge: #d2c4ec;\n  background: #f3efff;" in css)
+check("all Fernanda resources share one lavender surface and value color",
+      "html[data-theme=\"fernanda\"] .res:nth-child" not in css
+      and "--res-edge: #c9b8ec;\n  --res-accent: #5d469c;\n  background: #eee8ff;" in css
+      and "html[data-theme=\"fernanda\"] .res .value { color: var(--res-accent) !important; }" in css)
+fernanda_css = css.split('html[data-theme="fernanda"] {', 1)[1]
+check("Fernanda keeps sticker depth without positional color variation",
       "box-shadow: 0 4px 0 var(--panel-edge), 0 12px 24px rgba(52,48,74,0.07);" in css
       and "box-shadow: 0 3px 0 var(--card-edge);" in css
-      and "box-shadow: 0 3px 0 var(--res-edge);" in css)
+      and "box-shadow: 0 3px 0 var(--res-edge);" in css
+      and all(marker not in fernanda_css for marker in (
+          ".panel:nth-of-type", ".card:nth-child", ".res:nth-child",
+          ".tabs button:nth-child", ".slots-bet-detail:nth-child", ".help-term:nth-child")))
+check("Fernanda Slots details and help terms use consistent repeated-card styling",
+      "html[data-theme=\"fernanda\"] .slots-bet-detail,\nhtml[data-theme=\"fernanda\"] .help-term { background: #f3efff; border-color: #d2c4ec; }" in css)
 check("active Fernanda Signal Sequence text meets 4.5:1 contrast",
       all(contrast_ratio(foreground, background) >= 4.5 for foreground, background in (
           ("#4c3b78", "#e9e0ff"), ("#8a4b24", "#ffe8d6"),
@@ -282,7 +284,8 @@ check("active Fernanda Signal Sequence text meets 4.5:1 contrast",
 check("Fernanda body, dim text, buttons and Grid Breach meet 4.5:1 contrast",
       all(contrast_ratio(foreground, background) >= 4.5 for foreground, background in (
           ("#34304a", "#f6f7fc"), ("#68647e", "#ffffff"), ("#68647e", "#f1edff"),
-          ("#68647e", "#eaf4ff"), ("#68647e", "#fff1e5"), ("#68647e", "#fff8dc"),
+          ("#68647e", "#f3efff"), ("#68647e", "#eee8ff"), ("#68647e", "#eaf4ff"),
+          ("#4c3b78", "#e9e0ff"),
           ("#302645", "#c9b8f2"), ("#302645", "#a9d4f5"),
           ("#305d86", "#e2f0ff"), ("#8f3f56", "#ffe4e0"))))
 fernanda_color_block = game_js.split("const FERNANDA_PUZZLE_COLORS = {", 1)[1].split("};", 1)[0]
