@@ -216,7 +216,6 @@ check("game selector and help explain core and locked cosmetic themes",
       'id="theme-select"' in index and '<option value="hacker">' in index
       and '<option value="fernanda">' in index and "Interface themes:" in index
       and "stay locked until owned" in index)
-
 theme_js = Path("app/static/js/theme.js").read_text(encoding="utf-8")
 check("shared script has local and pending preference storage",
       'breach.theme' in theme_js and 'breach.pendingTheme' in theme_js
@@ -230,6 +229,13 @@ check("shared script applies HTML data and body classes with Hacker fallback",
       and 'return validTheme(id) ? id : "hacker"' in theme_js)
 
 game_js = Path("app/static/js/game.js").read_text(encoding="utf-8")
+check("puzzle instructions remain correct when theme colors change",
+      all(phrase not in index + game_js for phrase in (
+          "make all cells green", "make every cell green", "Green is manageable",
+          "green cells are powered", "SOURCE is green"))
+      and "Cell colors vary by interface theme" in index
+      and "exact colors vary by interface theme" in index
+      and "all cells must be shut" in game_js)
 check("game uses the explicit picker, authenticated API and pending boot sync",
       "function renderThemePicker" in game_js and 'runAction("/api/theme"' in game_js
       and "window.BreachTheme.sync" in game_js and 'id="theme-select"' in index)
@@ -243,15 +249,52 @@ check("automatic latest-cosmetic activation is removed",
 check("original Hacker root palette remains the default",
       css.index("--bg: #0a0e0a;") < css.index('html[data-theme="fernanda"]')
       and "--green: #33ff66;" in css[:css.index('html[data-theme="fernanda"]')])
-check("Fernanda defines a complete light pastel palette",
+check("Fernanda defines a complete colorful pastel palette",
       all(marker in css for marker in (
-          'html[data-theme="fernanda"]', "color-scheme: light", "--bg: #fff8fc;",
-          "--bg-panel: #ffffff;", "--green: #2f6f57;", "--text: #454049;",
-          "--text-dim: #6f6678;")))
+          'html[data-theme="fernanda"]', "color-scheme: light", "--bg: #f6f7fc;",
+          "--bg-panel: #f1edff;", "--green: #6554b5;", "--text: #34304a;",
+          "--text-dim: #68647e;")))
+check("Fernanda panels cycle through lavender, sky, peach and butter identities",
+      all(marker in css for marker in (
+          '.panel:nth-of-type(4n+2)', "--panel-accent: #35648c; --panel-edge: #b7d5ee; --bg-panel: #eaf4ff;",
+          '.panel:nth-of-type(4n+3)', "--panel-accent: #8a4b24; --panel-edge: #e8c6a5; --bg-panel: #fff1e5;",
+          '.panel:nth-of-type(4n+4)', "--panel-accent: #6f5412; --panel-edge: #e2d18a; --bg-panel: #fff8dc;")))
+check("Fernanda cards have three distinct pastel surfaces",
+      all(marker in css for marker in (
+          '.card:nth-child(3n+1) { --card-edge: #d2c4ec; background: #f3efff; }',
+          '.card:nth-child(3n+2) { --card-edge: #c0dcf0; background: #edf6ff; }',
+          '.card:nth-child(3n+3) { --card-edge: #ecd0b3; background: #fff3e8; }')))
+check("all five Fernanda resources have distinct accents and surfaces",
+      all(marker in css for marker in (
+          '.res:nth-child(1) { --res-edge: #c9b8ec; --res-accent: #5d469c; background: #eee8ff; }',
+          '.res:nth-child(2) { --res-edge: #b6d5ef; --res-accent: #35648c; background: #e5f2ff; }',
+          '.res:nth-child(3) { --res-edge: #e9c3a5; --res-accent: #8a5a12; background: #fff0e5; }',
+          '.res:nth-child(4) { --res-edge: #e3d28a; --res-accent: #6f5412; background: #fff7d6; }',
+          '.res:nth-child(5) { --res-edge: #d5bde8; --res-accent: #74508e; background: #f3e8ff; }')))
+check("Fernanda uses sticker-like depth instead of flat near-identical blocks",
+      "box-shadow: 0 4px 0 var(--panel-edge), 0 12px 24px rgba(52,48,74,0.07);" in css
+      and "box-shadow: 0 3px 0 var(--card-edge);" in css
+      and "box-shadow: 0 3px 0 var(--res-edge);" in css)
 check("active Fernanda Signal Sequence text meets 4.5:1 contrast",
-      "#365577" in css and all(contrast_ratio(foreground, background) >= 4.5 for foreground, background in (
-          ("#2f6f57", "#d8f3e5"), ("#8a3f60", "#f9dce7"),
-          ("#365577", "#dce8f7"), ("#8a5a12", "#f7ecd4"))))
+      all(contrast_ratio(foreground, background) >= 4.5 for foreground, background in (
+          ("#4c3b78", "#e9e0ff"), ("#8a4b24", "#ffe8d6"),
+          ("#305d86", "#dcefff"), ("#6f5412", "#fff3c4"))))
+check("Fernanda body, dim text, buttons and Grid Breach meet 4.5:1 contrast",
+      all(contrast_ratio(foreground, background) >= 4.5 for foreground, background in (
+          ("#34304a", "#f6f7fc"), ("#68647e", "#ffffff"), ("#68647e", "#f1edff"),
+          ("#68647e", "#eaf4ff"), ("#68647e", "#fff1e5"), ("#68647e", "#fff8dc"),
+          ("#302645", "#c9b8f2"), ("#302645", "#a9d4f5"),
+          ("#305d86", "#e2f0ff"), ("#8f3f56", "#ffe4e0"))))
+fernanda_color_block = game_js.split("const FERNANDA_PUZZLE_COLORS = {", 1)[1].split("};", 1)[0]
+check("Fernanda puzzle dots are distinct and meet 3:1 non-text contrast",
+      len(set(re.findall(r'^  (?:code_crack|grid_breach|signal_sequence|circuit_route|logic_lock|packet_path): "(#[0-9a-f]{6})",$',
+                         fernanda_color_block, re.MULTILINE))) == 6
+      and all(contrast_ratio(color, "#ffffff") >= 3.0 for color in (
+          "#4f7fc4", "#8a63c9", "#c65f7d", "#b07a2a", "#8556b3", "#3f8390"))
+      and all(f'{name}: "{color}"' in game_js for name, color in (
+          ("code_crack", "#4f7fc4"), ("grid_breach", "#8a63c9"),
+          ("signal_sequence", "#c65f7d"), ("circuit_route", "#b07a2a"),
+          ("logic_lock", "#8556b3"), ("packet_path", "#3f8390"))))
 check("Fernanda overrides hardcoded dark puzzle and chrome components",
       all(marker in css for marker in (
           'html[data-theme="fernanda"] .slot-reel', 'html[data-theme="fernanda"] .signal-btn',

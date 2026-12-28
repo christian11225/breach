@@ -41,12 +41,12 @@ const PUZZLE_COLORS = {
   packet_path: "#ff8a50",
 };
 const FERNANDA_PUZZLE_COLORS = {
-  code_crack: "#6f96c9",
-  grid_breach: "#55a87e",
-  signal_sequence: "#c77da9",
-  circuit_route: "#c49a4a",
-  logic_lock: "#9578bd",
-  packet_path: "#c77e5d",
+  code_crack: "#4f7fc4",
+  grid_breach: "#8a63c9",
+  signal_sequence: "#c65f7d",
+  circuit_route: "#b07a2a",
+  logic_lock: "#8556b3",
+  packet_path: "#3f8390",
 };
 
 const SLOT_FALLBACK_SYMBOLS = {
@@ -611,7 +611,7 @@ async function submitGuess() {
 function renderGridBreach(a) {
   if (a.status !== "active") return puzzleEndPanel(a);
   let html = puzzleHeader(a) + puzzleTimerHtml(a) +
-    '<div class="pg-goal">Shut <b>every</b> port (make all cells green).<br><span class="small dim">Clicking flips that cell + neighbours. Moves: ' +
+    '<div class="pg-goal">Shut <b>every</b> port (all cells must be shut).<br><span class="small dim">Clicking flips that cell + neighbours. Moves: ' +
     a.moves + "</span></div>";
   const n = a.size;
   const cells = [];
@@ -949,7 +949,7 @@ function renderPuzzle() {
 function puzzleColor(ptype) {
   const fernanda = document.documentElement.dataset.theme === "fernanda";
   const palette = fernanda ? FERNANDA_PUZZLE_COLORS : PUZZLE_COLORS;
-  return palette[ptype] || (fernanda ? "#6f6678" : "#6a8a6a");
+  return palette[ptype] || (fernanda ? "#68647e" : "#6a8a6a");
 }
 
 function puzzleDot(ptype) {

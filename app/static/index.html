@@ -70,7 +70,7 @@
     </div>
     <div class="panel" id="available-targets">
       <h2>// AVAILABLE TARGETS <span class="dim">— pick your puzzle</span></h2>
-      <p class="dim small mb">Green is manageable, amber is a stretch and red is likely impossible. Modifiers add risk and reward. Scan unknown modifiers with data before committing.</p>
+      <p class="dim small mb">Targets are color-coded as manageable, a stretch, or likely impossible. Modifiers add risk and reward. Scan unknown modifiers with data before committing.</p>
       <button class="btn small mb" data-action="reroll">🎲 Reroll board (<span id="reroll-cost">–</span> data)</button>
       <div id="targets-list"></div>
     </div>
@@ -201,7 +201,7 @@
       <div class="help-section help-screen" id="help-core"><h3>// THE CORE IDEA</h3>
         <p>Breach is a <b>puzzle game</b>, not a game about repeatedly clicking the same attack. Every target opens one of six puzzles. Read its goal and budget, solve it, and use the rewards to unlock harder targets and more options.</p>
         <ol>
-          <li><b>Pick a target.</b> The target level controls puzzle difficulty and rewards. Green is manageable, amber is a stretch, and red is likely impossible at your current level.</li>
+          <li><b>Pick a target.</b> The target level controls puzzle difficulty and rewards. Targets are color-coded as manageable, a stretch, or likely impossible at your current level.</li>
           <li><b>Check your budget.</b> Your own level, skills and equipped gear determine seconds, moves, lives, scans or attempts. A high target can therefore be intentionally impossible even when you understand the puzzle.</li>
           <li><b>Solve before the budget runs out.</b> A win grants credits, data and XP, with a chance of crypto, consumables or rare permanent gear. A loss gives no puzzle reward; some modifiers can also cost credits.</li>
           <li><b>Expand.</b> Spend credits on supplies and Slots, data on Research and crafting, and crypto on crates. Every level grants one skill point; levels continue indefinitely.</li>
@@ -224,7 +224,7 @@
         </ul></div>
 
       <div class="help-section help-screen" id="help-grid-breach"><h3>// 🔌 GRID BREACH — SHUT EVERY PORT</h3>
-        <p><b>Goal:</b> make every cell green (shut) before the timer reaches zero. A red <b>●</b> is an open port; a green <b>○</b> is shut.</p>
+        <p><b>Goal:</b> make every cell shut before the timer reaches zero. A filled <b>●</b> is an open port; an open circle <b>○</b> is shut. Cell colors vary by interface theme.</p>
         <ul>
           <li><b>Controls:</b> click or tap a cell. That cell and its orthogonal neighbours—up, down, left and right—flip at the same time. Diagonal cells do not change.</li>
           <li><b>Winning:</b> the puzzle is won immediately when all cells are shut. There is no move limit, but the timer keeps running while you think.</li>
@@ -247,7 +247,7 @@
           <li><b>Ordinary tiles:</b> click a tile to rotate it 90° clockwise. <b>Straight tiles do rotate</b>: <code>─</code> connects left/right and becomes <code>│</code>, which connects up/down. Corners, T-pieces, crosspieces and one-ended tiles rotate as well.</li>
           <li><b>Fixed endpoints:</b> <b>SOURCE and SINK never rotate</b> and clicking them costs no move. They are labeled endpoints, not ordinary line tiles. A neighbouring ordinary tile only needs to point <i>toward</i> the endpoint; the endpoint does not need to point back.</li>
           <li><b>Ordinary connections:</b> between two non-endpoint tiles, both neighbouring tiles point at each other. Example: a tile pointing right connects only to a tile on its right that points left. If that right-hand tile is SINK, the fixed SINK accepts the connection automatically.</li>
-          <li><b>Colors:</b> green cells are powered from SOURCE; blue cells have a usable link but are not powered yet; grey cells are not on the powered route. SOURCE is green and SINK is yellow. The status line shows powered cells and usable links.</li>
+          <li><b>Cell states:</b> highlighted cells are powered from SOURCE; ordinary cells can have a usable link but are not powered yet; grey dashed cells are blocked. SOURCE and SINK are always labeled. The status line shows powered cells and usable links; exact colors vary by interface theme.</li>
           <li><b>Blocked cells:</b> dashed cells marked <b>×</b> are unusable. They cannot be rotated, powered or included in a route, and clicking one costs no move. Ordinary decoy tiles are still rotatable.</li>
           <li><b>Routes and moves:</b> generated routes are deliberately long, so higher tiers require more rotations and planning. The stored route is solvable with the <b>starting</b> moves, but a high tier can require every one of them. Alternate routes count and you do not need to connect every tile. Each ordinary rotation costs one move. Undo restores the last ordinary rotation and refunds its move; hints never ask you to rotate an endpoint or a blocked cell.</li>
         </ul></div>
@@ -319,7 +319,7 @@
           <li><b>Daily Challenge:</b> players at the same level receive the same fixed-seed puzzle each UTC day. Finish it for a score plus bonus data and crypto; the leaderboard compares scores. A completed daily cannot be farmed repeatedly.</li>
           <li><b>Mainframe:</b> unlocks at player level 5. It is a two-stage boss operation with multiplied final rewards and one attempt per UTC day. Hint usage carries from the first stage into the second.</li>
           <li><b>Mastery:</b> solving 10, 50 and 100 puzzles of one type unlocks mastery rewards and titles. Open Gear to select an unlocked title.</li>
-          <li><b>Interface themes:</b> Hacker is the default dark terminal and Fernanda is a light pastel alternative. Choose one on the homepage before login or with the Interface selector at the top of the game. The choice is saved to your account. Amber, Blue and Violet are cosmetic crate rewards: they stay locked until owned, then appear in the same selector.</li>
+          <li><b>Interface themes:</b> Hacker is the default dark terminal and Fernanda is a colorful, playful pastel alternative. Choose one on the homepage before login or with the Interface selector at the top of the game. The choice is saved to your account. Amber, Blue and Violet are cosmetic crate rewards: they stay locked until owned, then appear in the same selector.</li>
           <li><b>Skills and Research:</b> Skills improve specific budgets or utility; Specialist improves only your chosen puzzle type. Research spends data on one-time unlocks and capped repeatable ranks with rising costs and level requirements. A full skill respec refunds skill points for data.</li>
           <li><b>Targets:</b> use Reroll board to replace the available random targets for data. Higher target levels are not automatically better: choose one your current budget can realistically solve.</li>
         </ul></div>
